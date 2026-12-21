@@ -1,0 +1,333 @@
+// End-to-end check of docs/index.html in a real browser, with stand-ins for
+// Soniox and Claude. The stand-in for Soniox replays a saved transcription of
+// a test clip in step with the audio it receives; the stand-in for Claude
+// checks every request and answers in the expected format.
+//
+// This shows the page's own logic works. It does not show that the real
+// services accept what the page sends; that is checked on a real device.
+//
+// Needs testdata/clips/ESLO2_REPAS_1330_600-900.wav and its saved Soniox
+// transcription in testdata/stt/ (see the README).
+
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+
+// Playwright is installed with the machine, not with this project.
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(here, '..', '..')
+const CLIP = path.join(root, 'testdata', 'clips', 'ESLO2_REPAS_1330_600-900.wav')
+const SAVED = path.join(root, 'testdata', 'stt', 'ESLO2_REPAS_1330_600-900.soniox.json')
+const shots = process.env.SHOTS || ''
+
+const html = await readFile(path.join(root, 'docs', 'index.html'))
+const saved = JSON.parse(await readFile(SAVED, 'utf8')).tokens.filter((t) => t.start_ms != null && !t.is_audio_event)
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+  res.end(html)
+}).listen(0)
+const url = `http://localhost:${server.address().port}/`
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const browser = await chromium.launch({
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${CLIP}`],
+})
+
+function mockSoniox(page, record, { reject = false } = {}) {
+  return page.routeWebSocket(/soniox\.com/, (ws) => {
+    record.url = ws.url()
+    let config = null
+    let bytes = 0
+    let next = 0
+    const emit = (all) => {
+      const ms = bytes / 32
+      const horizon = all ? Infinity : ms - 700
+      const tokens = []
+      while (next < saved.length && saved[next].end_ms <= Math.min(horizon, ms)) {
+        const t = saved[next++]
+        tokens.push({ text: t.text, start_ms: t.start_ms, end_ms: t.end_ms, confidence: t.confidence, is_final: true, speaker: t.speaker, language: t.language })
+        const after = saved[next]
+        if (!after || after.start_ms - t.end_ms > 800) tokens.push({ text: '<end>', is_final: true, confidence: 1 })
+      }
+      for (let i = next; i < saved.length && saved[i].end_ms <= ms; i++) {
+        const t = saved[i]
+        tokens.push({ text: t.text, start_ms: t.start_ms, end_ms: t.end_ms, confidence: t.confidence, is_final: false, speaker: t.speaker, language: t.language })
+      }
+      if (tokens.length) ws.send(JSON.stringify({ tokens, final_audio_proc_ms: Math.max(0, Math.round(Math.min(horizon, ms))), total_audio_proc_ms: Math.round(ms) }))
+    }
+    ws.onMessage((message) => {
+      if (typeof message !== 'string') {
+        bytes += message.length
+        record.bytes = bytes
+        emit(false)
+        return
+      }
+      if (config === null) {
+        config = JSON.parse(message)
+        record.config = config
+        if (reject) {
+          ws.send(JSON.stringify({ tokens: [], error_code: 401, error_type: 'unauthenticated', error_message: 'Invalid API key.' }))
+          ws.close()
+        }
+        return
+      }
+      if (message === '') {
+        emit(true)
+        ws.send(JSON.stringify({ tokens: [], final_audio_proc_ms: Math.round(bytes / 32), total_audio_proc_ms: Math.round(bytes / 32), finished: true }))
+        record.finished = true
+        ws.close()
+        return
+      }
+      const parsed = JSON.parse(message)
+      if (parsed.type === 'ping') ws.send(JSON.stringify({ type: 'pong', id: parsed.id }))
+    })
+  })
+}
+
+const CORS = {
+  'access-control-allow-origin': '*', 'access-control-allow-headers': '*',
+  'access-control-allow-methods': 'POST, OPTIONS', 'access-control-expose-headers': '*',
+}
+
+function mockClaude(page, calls, { fail = false, refuseFallbacks = false } = {}) {
+  let cachedPrefix = ''
+  return page.route('https://api.anthropic.com/**', async (route) => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    const body = JSON.parse(request.postData())
+    calls.push({ url: request.url(), headers: request.headers(), body })
+    if (fail) {
+      return route.fulfill({
+        status: 401, headers: { ...CORS, 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+      })
+    }
+    if (refuseFallbacks && body.fallbacks !== undefined) {
+      return route.fulfill({
+        status: 400, headers: { ...CORS, 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'fallbacks: not supported here' } }),
+      })
+    }
+    const blocks = body.messages[0].content
+    const marked = blocks.findIndex((b) => b.cache_control)
+    const prefix = body.system.map((b) => b.text).join('') + blocks.slice(0, marked + 1).map((b) => b.text).join('')
+    const total = body.system.map((b) => b.text).join('') + blocks.map((b) => b.text).join('')
+    const tokens = (s) => Math.round(s.length / 3.5)
+    let read = 0
+    let write = 0
+    if (marked >= 0 && tokens(prefix) >= 512) {
+      if (cachedPrefix && prefix.startsWith(cachedPrefix)) {
+        read = tokens(cachedPrefix)
+        write = tokens(prefix) - read
+      } else {
+        write = tokens(prefix)
+      }
+      cachedPrefix = prefix
+    }
+    const input = tokens(total) - read - write
+
+    const fresh = blocks[blocks.length - 1].text
+    const lines = [...fresh.matchAll(/^(\d+)\|S\S+: (.*)$/gm)].map((m) => {
+      const id = Number(m[1])
+      return id % 6 === 0 ? `${id}|SKIP` : `${id}|EN ${m[2].split(' ').slice(0, 7).join(' ')}`
+    })
+    const text = lines.join('\n')
+    const events = [
+      ['message_start', { type: 'message_start', message: { id: `msg_${calls.length}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: input, output_tokens: 1, cache_read_input_tokens: read, cache_creation_input_tokens: write } } }],
+      ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }],
+      ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } }],
+      ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+      ['content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }],
+    ]
+    for (let i = 0; i < text.length; i += 9) {
+      events.push(['content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: text.slice(i, i + 9) } }])
+    }
+    events.push(
+      ['content_block_stop', { type: 'content_block_stop', index: 1 }],
+      ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: tokens(text) + 20 } }],
+      ['message_stop', { type: 'message_stop' }],
+    )
+    await sleep(450)
+    return route.fulfill({
+      status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' },
+      body: events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(''),
+    })
+  })
+}
+
+async function open({ width = 390, height = 844, soniox = {}, claude = {} } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, permissions: ['microphone'] })
+  const page = await context.newPage()
+  const problems = []
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`) })
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  const record = {}
+  const calls = []
+  await mockSoniox(page, record, soniox)
+  await mockClaude(page, calls, claude)
+  await page.goto(url)
+  await page.fill('#sonioxKey', 'test-soniox-key')
+  await page.fill('#claudeKey', 'sk-ant-test-key')
+  return { context, page, problems, record, calls }
+}
+
+const interpreted = (page) => page.evaluate(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length)
+const logText = (page) => page.evaluate(() => document.getElementById('log').textContent)
+
+// --- 1. microphone, default interpreter, 390 px wide ------------------------
+{
+  const { context, page, problems, record, calls } = await open()
+  assert.equal(await page.inputValue('#model'), 'claude-opus-5-5')
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'listening', null, { timeout: 15000 })
+  await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 14, null, { timeout: 90000 })
+
+  // What the page asked Soniox for.
+  assert.match(record.url, /^wss:\/\/stt-rt\.soniox\.com\/transcribe-websocket/)
+  const c = record.config
+  assert.equal(c.model, 'stt-rt-v6')
+  assert.equal(c.audio_format, 'pcm_s16le')
+  assert.equal(c.sample_rate, 16000)
+  assert.equal(c.num_channels, 1)
+  assert.deepEqual(c.language_hints, ['fr', 'en'])
+  assert.equal(c.enable_speaker_diarization, true)
+  assert.equal(c.enable_language_identification, true)
+  assert.equal(c.enable_endpoint_detection, true)
+  assert.ok(c.context.terms.includes('relou'))
+  assert.equal(c.api_key, undefined, 'the key must not travel in the opening message')
+
+  // What the page asked Claude for.
+  assert.ok(calls.length >= 4, `only ${calls.length} requests`)
+  let previous = null
+  for (const call of calls) {
+    const { body, headers } = call
+    assert.match(call.url, /\/v1\/messages/)
+    assert.equal(headers.authorization, 'Bearer sk-ant-test-key', 'this SDK version sends the key as a bearer token')
+    assert.equal(headers['anthropic-dangerous-direct-browser-access'], 'true')
+    assert.match(headers['anthropic-beta'] || '', /server-side-fallback-2026-07-01/)
+    assert.equal(body.model, 'claude-opus-5-5')
+    assert.equal(body.fallbacks, 'default')
+    assert.equal(body.betas, undefined)
+    assert.equal(body.thinking, undefined)
+    assert.deepEqual(body.output_config, { effort: 'low' })
+    assert.equal(body.stream, true)
+    assert.ok(body.system[0].text.startsWith('You are a simultaneous interpreter'))
+    assert.equal(body.messages.length, 1)
+    const blocks = body.messages[0].content
+    assert.equal(blocks[0].text, 'CONVERSATION SO FAR\n')
+    assert.ok(blocks[blocks.length - 1].text.startsWith('\nNEW TURNS\n'))
+    const marks = blocks.filter((b) => b.cache_control)
+    assert.equal(marks.length, blocks.length > 2 ? 1 : 0)
+    if (blocks.length > 2) assert.ok(blocks[blocks.length - 2].cache_control, 'the mark sits on the newest finished block')
+    if (previous) {
+      // The conversation so far only grows at the end, or was rebuilt as one block.
+      const before = previous.slice(0, -1).map((b) => b.text)
+      const now = blocks.slice(0, -1).map((b) => b.text)
+      const grew = now.length === before.length + 1 && before.every((text, i) => text === now[i])
+      assert.ok(grew || now.length === 2, 'history must be append-only')
+      assert.match(now[now.length - 1], /\n\d+\|S\S+: .*\n=> /)
+    }
+    previous = blocks
+  }
+
+  // Flag a line and add a note.
+  await page.locator('.turn.speech .flag').first().click()
+  await page.locator('.turn.flagged .note').first().fill('should say something else')
+  assert.equal(await page.textContent('#flagCount'), '1')
+  const flags = await page.evaluate(() => JSON.parse(localStorage.getItem('ti.flags')))
+  assert.equal(flags.length, 1)
+  assert.equal(flags[0].note, 'should say something else')
+  assert.ok(flags[0].french_heard.length > 0)
+
+  const stats = await page.evaluate(() => ['statDelay', 'statCost', 'statEvening', 'statReuse'].map((id) => document.getElementById(id).textContent))
+  assert.match(stats[0], /^\d+\.\d s$/)
+  assert.match(stats[1], /^(\d+p|£\d+\.\d\d)$/)
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-listening.png') })
+
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
+  assert.equal(record.finished, true, 'the stream was ended cleanly')
+  const log = await logText(page)
+  assert.match(log, /SUMMARY/)
+  assert.doesNotMatch(log, / error /)
+  assert.doesNotMatch(log, /test-soniox-key|sk-ant-test-key/, 'keys must never be logged')
+  assert.deepEqual(problems, [])
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'no sideways scrolling on a phone')
+  assert.equal(html.includes('\u2014'), false, 'the page itself uses no em dashes (the French transcription may)')
+  console.log(`1. microphone: ${await interpreted(page)} turns interpreted in ${calls.length} requests; stats ${stats.join(' | ')}`)
+  console.log(log.slice(log.indexOf('SUMMARY')).split('\n').slice(0, 6).join('\n'))
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-stopped.png'), fullPage: true })
+  await context.close()
+}
+
+// --- 2. an audio file, cheapest interpreter, desktop width ------------------
+{
+  const { context, page, problems, calls } = await open({ width: 1200, height: 800 })
+  await page.selectOption('#model', 'claude-haiku-5-5')
+  await page.selectOption('#source', 'file')
+  await page.setInputFiles('#file', CLIP)
+  await page.click('#go')
+  await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 5, null, { timeout: 60000 })
+  const { body, headers } = calls[0]
+  assert.equal(body.model, 'claude-haiku-5-5')
+  assert.deepEqual(body.thinking, { type: 'disabled' })
+  assert.equal(body.fallbacks, undefined)
+  assert.doesNotMatch(headers['anthropic-beta'] || '', /fallback/)
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
+  assert.deepEqual(problems, [])
+  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-stopped.png') })
+  console.log(`2. audio file with Haiku: ${await interpreted(page)} turns interpreted`)
+  await context.close()
+}
+
+// --- 3. Claude rejects the key ---------------------------------------------
+{
+  const { context, page } = await open({ claude: { fail: true } })
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('banner').textContent.includes('Claude did not accept the API key'), null, { timeout: 60000 })
+  assert.ok(await page.locator('.turn.failed').count() >= 1)
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
+  console.log('3. a rejected Claude key is reported in plain words')
+  await context.close()
+}
+
+// --- 4. Soniox rejects the key ---------------------------------------------
+{
+  const { context, page } = await open({ soniox: { reject: true } })
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped after an error', null, { timeout: 30000 })
+  const banner = await page.textContent('#banner')
+  console.log(`4. a rejected Soniox key: "${banner}"`)
+  assert.match(banner, /Soniox did not accept the API key/)
+  assert.equal(await page.textContent('#go'), 'Start')
+  await context.close()
+}
+
+// --- 5. the API refuses an optional setting --------------------------------
+{
+  const { context, page, calls } = await open({ claude: { refuseFallbacks: true } })
+  await page.selectOption('#model', 'claude-sonnet-5-5')
+  await page.click('#go')
+  await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 4, null, { timeout: 60000 })
+  assert.equal(calls[0].body.fallbacks, 'default')
+  assert.deepEqual(calls[0].body.thinking, { type: 'between_tools' })
+  assert.equal(calls[1].body.fallbacks, undefined)
+  assert.equal(calls.filter((call) => call.body.fallbacks !== undefined).length, 1, 'the setting is dropped for the rest of the session')
+  assert.match(await logText(page), /Trying again without the fallback setting/)
+  assert.equal(await page.locator('.turn.failed').count(), 0)
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
+  console.log('5. a refused optional setting is dropped and the session carries on')
+  await context.close()
+}
+
+await browser.close()
+server.close()
+console.log('all browser checks passed')

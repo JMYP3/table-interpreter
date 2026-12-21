@@ -11,3 +11,4 @@ testdata/clips/
 __pycache__/
 .DS_Store
 testdata/stt/
+web/node_modules/

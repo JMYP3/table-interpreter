@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data:; media-src blob: https://huggingface.co https://*.hf.co; connect-src https://api.anthropic.com https://api.soniox.com https://api.eu.soniox.com wss://stt-rt.soniox.com wss://stt-rt.eu.soniox.com; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Table Interpreter test page</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f5f2; --card: #ffffff; --ink: #1c1b1a; --soft: #6b6862; --line: #dedbd4;
+  --accent: #1f5f8b; --accent-ink: #ffffff; --warn: #9a5b00; --bad: #a12a2a; --good: #23683b;
+  --s0: #1f5f8b; --s1: #8a4b9c; --s2: #23683b; --s3: #a3541b; --s4: #7a6a00; --s5: #a12a5c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171716; --card: #222120; --ink: #efede8; --soft: #a39f97; --line: #3a3835;
+    --accent: #6db3e2; --accent-ink: #10202b; --warn: #e0a84a; --bad: #ef8a8a; --good: #7fcf97;
+    --s0: #6db3e2; --s1: #c79bd6; --s2: #7fcf97; --s3: #e6a06a; --s4: #d6c75a; --s5: #ee8fb8;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+main { max-width: 760px; margin: 0 auto; padding: 12px 14px 40px; }
+h1 { font-size: 20px; margin: 6px 0 2px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+p { margin: 6px 0; }
+.sub { color: var(--soft); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+label { display: block; font-size: 14px; color: var(--soft); margin: 10px 0 4px; }
+input[type=password], input[type=text], select {
+  width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink); font: inherit;
+}
+input[type=file] { width: 100%; font: inherit; color: var(--ink); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.check { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; color: var(--ink); font-size: 15px; }
+.check input { width: 20px; height: 20px; }
+button {
+  font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  padding: 10px 14px; cursor: pointer;
+}
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.small { padding: 6px 10px; font-size: 14px; }
+button:disabled { opacity: .5; cursor: default; }
+#go { width: 100%; padding: 14px; font-size: 17px; margin-top: 14px; }
+#status { display: inline-block; font-size: 13px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--soft); }
+#status.live { color: var(--good); border-color: var(--good); }
+#status.bad { color: var(--bad); border-color: var(--bad); }
+#status.wait { color: var(--warn); border-color: var(--warn); }
+#banner { display: none; border-color: var(--bad); color: var(--bad); }
+#banner.show { display: block; }
+#meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 10px; }
+#meter > div { height: 100%; width: 0; background: var(--good); transition: width .1s linear; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.stat b { display: block; font-size: 19px; font-weight: 650; }
+.stat span { color: var(--soft); font-size: 13px; }
+#turns { margin: 12px 0; }
+.turn { border-left: 4px solid var(--line); padding: 6px 0 6px 10px; margin: 10px 0; }
+.turn .who { font-size: 12px; font-weight: 650; letter-spacing: .02em; }
+.turn .en { font-size: 19px; line-height: 1.35; margin: 2px 0; }
+.turn .fr { color: var(--soft); font-size: 14px; }
+.turn .fr .unsure { text-decoration: underline dotted; }
+.turn.skipped .en, .turn.filler .en, .turn.own .en { color: var(--soft); font-size: 14px; font-style: italic; }
+.turn.failed .en { color: var(--bad); font-size: 14px; }
+.turn .meta { display: flex; gap: 10px; align-items: center; color: var(--soft); font-size: 12px; margin-top: 2px; }
+.turn .flag { border: none; background: none; padding: 2px 6px; color: var(--soft); font-size: 13px; text-decoration: underline; }
+.turn.flagged { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.turn.flagged .flag { color: var(--warn); font-weight: 650; }
+.turn .note { display: none; margin-top: 6px; }
+.turn.flagged .note { display: block; }
+#preview { color: var(--soft); font-size: 14px; min-height: 20px; font-style: italic; }
+details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+#log { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; color: var(--soft); margin-top: 8px; }
+footer { color: var(--soft); font-size: 12px; margin-top: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Table Interpreter test page</h1>
+  <p class="sub">Listens to French, shows what was meant in English. A test bench, not the finished app. <span id="status">not started</span></p>
+
+  <div id="banner" class="card" role="alert"></div>
+
+  <div class="card" id="setup">
+    <h2>Set up</h2>
+    <label for="sonioxKey">Soniox API key (hears the French)</label>
+    <input id="sonioxKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label for="claudeKey">Claude API key (interprets it)</label>
+    <input id="claudeKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="sub">Keys are kept only in this browser on this device, and are sent only to Soniox and to Anthropic.
+      <button class="small" id="forget" type="button">Forget keys</button></p>
+
+    <label for="model">Interpreter</label>
+    <select id="model"></select>
+
+    <label for="source">Listen to</label>
+    <select id="source">
+      <option value="mic">This device's microphone</option>
+      <option value="sample:ESLO2_REPAS_1330:600">A recorded French family meal (four people)</option>
+      <option value="sample:ESLO2_REPAS_1268:0">A recorded French family meal (five people, fast)</option>
+      <option value="file">An audio file on this device</option>
+    </select>
+    <input id="file" type="file" accept="audio/*,video/*" hidden>
+
+    <label class="check"><input id="speak" type="checkbox"> Read the English aloud (use headphones, or it will hear itself)</label>
+    <button id="go" class="primary" type="button">Start</button>
+    <div id="meter" aria-hidden="true"><div></div></div>
+  </div>
+
+  <div class="card">
+    <div class="stats">
+      <div class="stat"><b id="statDelay">-</b><span>from the end of the French to the English appearing (typical)</span></div>
+      <div class="stat"><b id="statCost">£0.00</b><span>estimated cost of this session</span></div>
+      <div class="stat"><b id="statEvening">-</b><span>a three-hour evening at this rate</span></div>
+      <div class="stat"><b id="statReuse">-</b><span>of the context reused at the low price</span></div>
+    </div>
+  </div>
+
+  <div id="turns" aria-live="polite"></div>
+  <div id="preview"></div>
+
+  <div class="card">
+    <h2>Flagged as wrong: <span id="flagCount">0</span></h2>
+    <p class="sub">Tap "wrong?" under any line that was misheard or badly interpreted, and say what it should have been if you know. Flags are kept on this device.</p>
+    <div class="row">
+      <button class="small" id="copyFlags" type="button">Copy flagged lines</button>
+      <button class="small" id="clearFlags" type="button">Clear flags</button>
+    </div>
+  </div>
+
+  <details class="card">
+    <summary>Technical log</summary>
+    <div class="row" style="margin-top:8px"><button class="small" id="copyLog" type="button">Copy log</button></div>
+    <div id="log"></div>
+  </details>
+
+  <footer>
+    <p>The recorded meals are from the ESLO2 corpus, Laboratoire Ligérien de Linguistique, Université d'Orléans
+      (hdl.handle.net/11403/eslo/v1), licence CC BY-NC-SA 4.0, played directly from the copy on Hugging Face.</p>
+    <p>Costs shown are estimates at list prices (<span id="pricesDate"></span>). The real figures are in the Soniox and Claude consoles.</p>
+  </footer>
+</main>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

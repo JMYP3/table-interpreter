@@ -1,0 +1,523 @@
+// Test page: microphone or recording -> Soniox (French words, live) -> turns
+// -> Claude (what was meant, in English) -> screen and, optionally, speech.
+// Shows the delay and the running cost. Everything runs in this browser; the
+// keys are stored here and sent only to Soniox and Anthropic.
+
+import { SonioxClient } from '@soniox/client'
+import systemPrompt from '../../prompts/interpreter.md'
+import glossary from '../../glossary/transcription_context.json'
+import prices from '../../costs/prices.json'
+import { PcmSource, SAMPLE_RATE } from './pcm-source.js'
+import { TurnBuilder } from './turns.js'
+import { Interpreter, MODELS } from './interpreter.js'
+
+const $ = (id) => document.getElementById(id)
+const SAMPLE_BASE = 'https://huggingface.co/datasets/BrunoHays/ESLO/resolve/main/audio/'
+const SONIOX_MODEL = 'stt-rt-v6'
+const SPEAKER_COLOURS = 6
+
+const store = {
+  get(key, fallback = '') {
+    try { return localStorage.getItem(`ti.${key}`) ?? fallback } catch { return fallback }
+  },
+  set(key, value) {
+    try { localStorage.setItem(`ti.${key}`, value) } catch { /* private mode: nothing is kept */ }
+  },
+  remove(key) {
+    try { localStorage.removeItem(`ti.${key}`) } catch { /* nothing to do */ }
+  },
+}
+
+// --- log and status ---------------------------------------------------------
+
+const logLines = []
+function log(message, level = 'info') {
+  const time = new Date().toISOString().slice(11, 23)
+  logLines.push(`${time} ${level.padEnd(5)} ${message}`)
+  if (logLines.length > 600) logLines.splice(0, logLines.length - 600)
+  const box = $('log')
+  box.textContent = logLines.join('\n')
+  box.scrollTop = box.scrollHeight
+}
+
+function setStatus(text, kind = '') {
+  const el = $('status')
+  el.textContent = text
+  el.className = kind
+}
+
+function banner(message) {
+  const el = $('banner')
+  el.textContent = message || ''
+  el.classList.toggle('show', Boolean(message))
+}
+
+function pounds(usd) {
+  const value = usd * prices.usd_to_gbp
+  return value < 0.995 ? `${Math.round(value * 100)}p` : `£${value.toFixed(2)}`
+}
+
+function median(values) {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}
+
+// --- flags ------------------------------------------------------------------
+
+function readFlags() {
+  try { return JSON.parse(store.get('flags', '[]')) } catch { return [] }
+}
+function writeFlags(flags) {
+  store.set('flags', JSON.stringify(flags))
+  $('flagCount').textContent = String(flags.length)
+}
+
+// --- speech -----------------------------------------------------------------
+
+let speaking = 0
+function primeSpeech() {
+  // Phones only allow speech that was first started by a tap.
+  try {
+    const utterance = new SpeechSynthesisUtterance(' ')
+    utterance.volume = 0
+    speechSynthesis.speak(utterance)
+  } catch { /* speech is optional */ }
+}
+function speak(text) {
+  if (!('speechSynthesis' in window)) return
+  if (speaking > 2) {
+    speechSynthesis.cancel()   // fallen behind: drop what is queued and say the newest
+    speaking = 0
+  }
+  const utterance = new SpeechSynthesisUtterance(text)
+  utterance.lang = 'en-GB'
+  utterance.rate = 1.1
+  const voice = speechSynthesis.getVoices().find((v) => v.lang === 'en-GB') || null
+  if (voice) utterance.voice = voice
+  speaking++
+  utterance.onend = utterance.onerror = () => { speaking = Math.max(0, speaking - 1) }
+  speechSynthesis.speak(utterance)
+}
+
+// --- one listening session --------------------------------------------------
+
+let session = null
+
+function sonioxMessage(error) {
+  const code = error && error.code
+  if (error && error.name === 'NotAllowedError') return 'Microphone access was refused. Allow it for this page in the browser settings and try again.'
+  if (error && error.name === 'NotFoundError') return 'No microphone was found.'
+  if (code === 'auth_error') return 'Soniox did not accept the API key.'
+  if (code === 'quota_exceeded') return 'The Soniox account has run out of credit or hit a limit.'
+  if (code === 'network_error' || code === 'connection_error') return 'The connection to Soniox dropped. Check the internet connection.'
+  return `Listening stopped: ${error && error.message ? error.message : error}`
+}
+
+function renderTurn(entry) {
+  const { turn } = entry
+  const el = document.createElement('div')
+  el.className = `turn ${turn.kind}`
+  const colour = Number.isFinite(Number(turn.speaker)) ? (Number(turn.speaker) - 1 + SPEAKER_COLOURS) % SPEAKER_COLOURS : 0
+  el.style.borderLeftColor = `var(--s${colour})`
+
+  const who = document.createElement('div')
+  who.className = 'who'
+  who.style.color = `var(--s${colour})`
+  who.textContent = turn.kind === 'own' ? `Voice ${turn.speaker} (English)` : `Voice ${turn.speaker}`
+
+  const en = document.createElement('div')
+  en.className = 'en'
+  en.textContent = turn.kind === 'filler' ? '(filler, not interpreted)' : turn.kind === 'own' ? '(English, not interpreted)' : '…'
+
+  const fr = document.createElement('div')
+  fr.className = 'fr'
+  turn.words.forEach((word, index) => {
+    const span = document.createElement('span')
+    span.textContent = word.text
+    if (word.conf < 0.6) span.className = 'unsure'
+    fr.append(span)
+    if (index < turn.words.length - 1) fr.append(' ')
+  })
+
+  const meta = document.createElement('div')
+  meta.className = 'meta'
+  const delay = document.createElement('span')
+  const flag = document.createElement('button')
+  flag.type = 'button'
+  flag.className = 'flag'
+  flag.textContent = 'wrong?'
+  meta.append(delay, flag)
+
+  const note = document.createElement('input')
+  note.type = 'text'
+  note.className = 'note'
+  note.placeholder = 'What should it have been? (optional)'
+
+  flag.addEventListener('click', () => {
+    const flags = readFlags()
+    const index = flags.findIndex((f) => f.key === entry.key)
+    if (index >= 0) {
+      flags.splice(index, 1)
+      el.classList.remove('flagged')
+      flag.textContent = 'wrong?'
+    } else {
+      flags.push({
+        key: entry.key, at: new Date().toISOString(), french_heard: turn.text, french_sent: turn.marked,
+        english_given: entry.english || '', state: entry.state, interpreter: session ? session.model : '', note: '',
+      })
+      el.classList.add('flagged')
+      flag.textContent = 'flagged (tap to undo)'
+      note.focus()
+    }
+    writeFlags(flags)
+  })
+  note.addEventListener('input', () => {
+    const flags = readFlags()
+    const found = flags.find((f) => f.key === entry.key)
+    if (found) {
+      found.note = note.value
+      writeFlags(flags)
+    }
+  })
+
+  el.append(who, en, fr, meta, note)
+  entry.el = el
+  entry.enEl = en
+  entry.delayEl = delay
+  const list = $('turns')
+  // Follow the conversation only if the reader is already at the newest line.
+  const following = list.getBoundingClientRect().bottom < window.innerHeight + 160
+  list.append(el)
+  while (list.children.length > 300) list.firstChild.remove()
+  if (following) el.scrollIntoView({ block: 'end', behavior: 'smooth' })
+}
+
+function updateStats() {
+  if (!session) return
+  const seconds = session.source.secondsSent
+  const sonioxUsd = (seconds / 3600) * prices.soniox_usd_per_audio_hour['stt-rt']
+  const totals = session.interpreter.totals
+  const usd = sonioxUsd + totals.usd
+  $('statCost').textContent = pounds(usd)
+  $('statEvening').textContent = seconds >= 60 ? `£${((usd / seconds) * 3 * 3600 * prices.usd_to_gbp).toFixed(2)}` : '-'
+  const seen = totals.input + totals.cacheRead + totals.cacheWrite
+  $('statReuse').textContent = totals.calls >= 3 && seen > 0 ? `${Math.round((100 * totals.cacheRead) / seen)}%` : '-'
+  const typical = median(session.delays)
+  $('statDelay').textContent = typical === null ? '-' : `${(typical / 1000).toFixed(1)} s`
+}
+
+function onInterpreted(id, patch) {
+  const entry = session && session.turns.get(id)
+  if (!entry) return
+  Object.assign(entry, patch)
+  const el = entry.el
+  if (patch.state === 'sent') return
+  if (patch.state === 'failed') {
+    el.classList.add('failed')
+    entry.enEl.textContent = '(could not be interpreted)'
+    return
+  }
+  if (patch.state === 'skipped') {
+    el.classList.add('skipped')
+    entry.enEl.textContent = '(nothing to pass on)'
+    return
+  }
+  if (patch.english) {
+    entry.enEl.textContent = patch.english
+    if (entry.shownAt == null && entry.spokenAt != null) {
+      entry.shownAt = Date.now()
+      const delay = entry.shownAt - entry.spokenAt
+      if (delay > 0 && delay < 60000) {
+        session.delays.push(delay)
+        entry.delayEl.textContent = `${(delay / 1000).toFixed(1)} s`
+      }
+    }
+  }
+  if (patch.state === 'done' && patch.english && session.speak) speak(patch.english)
+}
+
+async function start() {
+  const sonioxKey = $('sonioxKey').value.trim()
+  const claudeKey = $('claudeKey').value.trim()
+  if (!sonioxKey || !claudeKey) {
+    banner('Enter both keys first.')
+    return
+  }
+  const choice = $('source').value
+  if (choice === 'file' && !$('file').files[0]) {
+    banner('Choose an audio file first.')
+    return
+  }
+  banner('')
+  store.set('sonioxKey', sonioxKey)
+  store.set('claudeKey', claudeKey)
+  store.set('model', $('model').value)
+  store.set('speak', $('speak').checked ? '1' : '')
+
+  // These have to happen inside the tap that pressed Start, or phones refuse them.
+  const Ctx = window.AudioContext || window.webkitAudioContext
+  const ctx = new Ctx()
+  ctx.resume()
+  if ($('speak').checked) primeSpeech()
+  let media = null
+  if (choice !== 'mic') {
+    media = new Audio()
+    media.preload = 'auto'
+    let startAt = 0
+    if (choice === 'file') {
+      media.src = URL.createObjectURL($('file').files[0])
+    } else {
+      const [, id, offset] = choice.split(':')
+      media.crossOrigin = 'anonymous'
+      media.src = `${SAMPLE_BASE}${id}.mp4`
+      startAt = Number(offset) || 0
+    }
+    if (startAt) media.addEventListener('loadedmetadata', () => { media.currentTime = startAt }, { once: true })
+    media.play().then(() => media.pause()).catch(() => { /* only done to unlock playback */ })
+    media.pause()
+  }
+
+  $('turns').textContent = ''
+  $('preview').textContent = ''
+  const model = $('model').value
+  const interpreter = new Interpreter({
+    apiKey: claudeKey,
+    model,
+    system: systemPrompt,
+    prices: prices.claude_usd_per_million_tokens,
+    onTurn: onInterpreted,
+    onUsage: (totals, call) => {
+      log(`claude ${call.model} turns=${call.turns} first-text=${call.firstTextAt ? call.firstTextAt - call.sentAt : '-'}ms `
+        + `total=${call.doneAt - call.sentAt}ms in=${call.input} out=${call.output} cache-read=${call.read} `
+        + `cache-write=${call.write} $${call.usd.toFixed(5)} stop=${call.stop}`)
+      updateStats()
+    },
+    onLog: (message, level) => {
+      log(message, level)
+      if (level === 'error') banner(message)
+    },
+  })
+  const source = new PcmSource({
+    kind: choice === 'mic' ? 'mic' : 'media',
+    ctx,
+    media,
+    onLevel: (peak) => { $('meter').firstElementChild.style.width = `${Math.min(100, Math.round(peak * 140))}%` },
+    onEnded: () => {
+      log('the recording finished playing')
+      stop()
+    },
+  })
+  const builder = new TurnBuilder({
+    onTurn: (turn) => {
+      const current = session
+      if (!current) return
+      const entry = {
+        turn,
+        key: `${current.id}-${turn.id}`,
+        state: turn.kind,
+        spokenAt: current.timeBase() != null && turn.endMs != null ? current.timeBase() + turn.endMs : null,
+        closedAt: Date.now(),
+      }
+      current.turns.set(turn.id, entry)
+      renderTurn(entry)
+      log(`turn ${turn.id} voice=${turn.speaker} lang=${turn.language || '?'} kind=${turn.kind} words=${turn.words.length} `
+        + `closed-by=${turn.closedBy} heard-after=${entry.spokenAt ? entry.closedAt - entry.spokenAt : '-'}ms`)
+      if (turn.kind === 'speech') interpreter.push(turn)
+      else if (turn.kind === 'own') interpreter.aside(turn)
+    },
+    onPreview: ({ current, preview }) => {
+      $('preview').textContent = [current, preview].filter(Boolean).join(' ')
+    },
+  })
+
+  const client = new SonioxClient({ config: { api_key: sonioxKey } })
+  const recording = client.realtime.record({
+    model: SONIOX_MODEL,
+    audio_format: 'pcm_s16le',
+    sample_rate: SAMPLE_RATE,
+    num_channels: 1,
+    language_hints: ['fr', 'en'],
+    enable_speaker_diarization: true,
+    enable_language_identification: true,
+    enable_endpoint_detection: true,
+    context: glossary,
+    source,
+    auto_reconnect: true,
+  })
+
+  session = {
+    id: Date.now().toString(36),
+    model,
+    speak: $('speak').checked,
+    ctx, source, builder, interpreter, recording,
+    turns: new Map(),
+    delays: [],
+    restartMs: 0,
+    timeBase() { return source.startedAt === null ? null : source.startedAt + this.restartMs },
+    timer: setInterval(() => {
+      builder.tick()
+      updateStats()
+    }, 250),
+    stopping: false,
+  }
+  const mine = session
+
+  recording.on('result', (result) => builder.addResult(result))
+  recording.on('endpoint', () => builder.endpoint())
+  recording.on('connected', () => {
+    log(`soniox connected, model ${SONIOX_MODEL}`)
+    setStatus('listening', 'live')
+  })
+  recording.on('state_change', ({ old_state: from, new_state: to, reason }) => log(`soniox ${from} -> ${to}${reason ? ` (${reason})` : ''}`))
+  recording.on('reconnecting', ({ attempt }) => {
+    log(`soniox reconnecting, attempt ${attempt}`, 'warn')
+    setStatus('reconnecting', 'wait')
+  })
+  recording.on('reconnected', ({ resumed }) => {
+    log(`soniox reconnected (${resumed ? 'same stream' : 'new stream, a gap is possible'})`, 'warn')
+    setStatus('listening', 'live')
+  })
+  recording.on('session_restart', () => {
+    // A new stream counts time from zero again.
+    if (source.startedAt !== null) mine.restartMs = (source.samplesSent / SAMPLE_RATE) * 1000
+  })
+  recording.on('error', (error) => {
+    log(`soniox error: ${error && error.code ? `${error.code} ` : ''}${error && error.message ? error.message : error}`, 'error')
+    if (session === mine && !mine.stopping) {
+      banner(sonioxMessage(error))
+      stop(true)
+    }
+  })
+  recording.on('finished', () => log('soniox finished'))
+
+  log(`start: source=${choice === 'mic' ? 'microphone' : choice} interpreter=${model} speak=${session.speak} `
+    + `audio=${ctx.sampleRate}Hz page=${location.protocol}`)
+  setStatus('connecting', 'wait')
+  $('go').textContent = 'Stop'
+  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'speak']) $(id).disabled = true
+  try {
+    if (navigator.wakeLock) mine.wake = await navigator.wakeLock.request('screen')
+  } catch { /* the screen may dim; listening carries on while the page is open */ }
+}
+
+async function stop(failed = false) {
+  const current = session
+  if (!current || current.stopping) return
+  current.stopping = true
+  setStatus('finishing', 'wait')
+  clearInterval(current.timer)
+  try {
+    if (failed) current.recording.cancel()
+    else await Promise.race([current.recording.stop(), new Promise((resolve) => setTimeout(resolve, 6000))])
+  } catch (error) {
+    log(`stopping: ${error && error.message ? error.message : error}`, 'warn')
+  }
+  current.source.stop()
+  current.builder.flush()
+  try { if (current.wake) await current.wake.release() } catch { /* nothing to do */ }
+  try { await current.ctx.close() } catch { /* nothing to do */ }
+
+  // Let the interpreter finish what it already has.
+  const deadline = Date.now() + 20000
+  while ((current.interpreter.busy || current.interpreter.queue.length) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  updateStats()
+  summarise(current)
+  $('meter').firstElementChild.style.width = '0'
+  $('preview').textContent = ''
+  $('go').textContent = 'Start'
+  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'speak']) $(id).disabled = false
+  setStatus(failed ? 'stopped after an error' : 'stopped', failed ? 'bad' : '')
+  if (session === current) session = { ...current, finished: true }
+}
+
+function summarise(current) {
+  const seconds = current.source.secondsSent
+  const totals = current.interpreter.totals
+  const sonioxUsd = (seconds / 3600) * prices.soniox_usd_per_audio_hour['stt-rt']
+  const kinds = { speech: 0, filler: 0, own: 0 }
+  const states = {}
+  for (const entry of current.turns.values()) {
+    kinds[entry.turn.kind]++
+    if (entry.turn.kind === 'speech') states[entry.state] = (states[entry.state] || 0) + 1
+  }
+  const sorted = [...current.delays].sort((a, b) => a - b)
+  const at = (q) => (sorted.length ? `${(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] / 1000).toFixed(1)}s` : '-')
+  const seen = totals.input + totals.cacheRead + totals.cacheWrite
+  log([
+    'SUMMARY',
+    `  interpreter ${current.model}, audio ${seconds.toFixed(0)} s`,
+    `  turns: ${kinds.speech} interpreted or skipped, ${kinds.filler} fillers, ${kinds.own} in English; outcomes ${JSON.stringify(states)}`,
+    `  delay from end of French to English appearing: typical ${at(0.5)}, slowest tenth ${at(0.9)} (${sorted.length} turns)`,
+    `  claude: ${totals.calls} requests, input ${totals.input}, output ${totals.output}, cache read ${totals.cacheRead}, `
+      + `cache write ${totals.cacheWrite}, context rebuilt ${totals.rebuilds} times, `
+      + `reuse ${seen ? Math.round((100 * totals.cacheRead) / seen) : 0}%`,
+    `  estimated cost: soniox $${sonioxUsd.toFixed(4)} + claude $${totals.usd.toFixed(4)} = $${(sonioxUsd + totals.usd).toFixed(4)}`
+      + (seconds >= 60 ? `; per hour $${(((sonioxUsd + totals.usd) / seconds) * 3600).toFixed(2)}` : ''),
+  ].join('\n'))
+}
+
+// --- page set-up ------------------------------------------------------------
+
+async function copyText(text, button) {
+  const label = button.textContent
+  try {
+    await navigator.clipboard.writeText(text)
+    button.textContent = 'Copied'
+  } catch {
+    const area = document.createElement('textarea')
+    area.value = text
+    document.body.append(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    button.textContent = ok ? 'Copied' : 'Could not copy'
+  }
+  setTimeout(() => { button.textContent = label }, 1500)
+}
+
+function init() {
+  for (const [id, config] of Object.entries(MODELS)) {
+    const option = document.createElement('option')
+    option.value = id
+    option.textContent = config.label
+    $('model').append(option)
+  }
+  $('model').value = MODELS[store.get('model')] ? store.get('model') : 'claude-opus-5-5'
+  $('sonioxKey').value = store.get('sonioxKey')
+  $('claudeKey').value = store.get('claudeKey')
+  $('speak').checked = store.get('speak') === '1'
+  $('pricesDate').textContent = prices.as_of
+  writeFlags(readFlags())
+
+  $('source').addEventListener('change', () => { $('file').hidden = $('source').value !== 'file' })
+  $('go').addEventListener('click', () => {
+    if (session && !session.finished) stop()
+    else start().catch((error) => {
+      log(`start failed: ${error && error.message ? error.message : error}`, 'error')
+      banner(sonioxMessage(error))
+      if (session && !session.finished) stop(true)
+    })
+  })
+  $('forget').addEventListener('click', () => {
+    store.remove('sonioxKey')
+    store.remove('claudeKey')
+    $('sonioxKey').value = ''
+    $('claudeKey').value = ''
+  })
+  $('copyFlags').addEventListener('click', (event) => copyText(JSON.stringify(readFlags(), null, 1), event.currentTarget))
+  $('clearFlags').addEventListener('click', () => {
+    writeFlags([])
+    for (const el of document.querySelectorAll('.turn.flagged')) el.classList.remove('flagged')
+  })
+  $('copyLog').addEventListener('click', (event) => copyText(logLines.join('\n'), event.currentTarget))
+  document.addEventListener('visibilitychange', () => {
+    if (session && !session.finished) log(`page ${document.visibilityState}`, document.hidden ? 'warn' : 'info')
+  })
+  if (!window.isSecureContext) banner('This page must be opened over https for the microphone to work.')
+  log(`ready. ${navigator.userAgent}`)
+}
+
+init()

@@ -4,7 +4,7 @@ A personal iPhone app that listens to a French conversation around a table and
 interprets it into English in the wearer's AirPods, privately, and translates
 their English replies back into French. Not for the App Store.
 
-Status: design. No app code yet.
+Status: design and testing. A browser test page exists (see "Test page"); the iPhone app does not yet.
 
 ## What it must do
 
@@ -153,7 +153,59 @@ that real-time transcription needs, and cannot hold a Claude API key. So:
 - **On the phone or PC:** everything live, in a test page that holds the keys
   in the browser. Real speed and cost are measured there.
 
-The interpreter instructions being tuned are in `prompts/interpreter.md`.
+The interpreter instructions being tuned are in `prompts/interpreter.md`. The
+test page uses that file as it is.
+
+## Test page
+
+`docs/index.html` is a single self-contained page for a phone or PC browser. It
+listens through the microphone, or plays a recording (one of the test meals,
+streamed from the public archive, or a file on the device), and shows:
+
+- the French as Soniox hears it, with unclear words underlined;
+- what was meant in English, from the chosen Claude model;
+- the delay from the end of the French to the English appearing;
+- the running cost, a projection for a three-hour evening, and how much of the
+  context was reused at the low price;
+- a "wrong?" link under every line, which saves the French heard, the English
+  given and an optional correction on the device, to be copied out afterwards.
+
+The two API keys are typed into the page, stored only in that browser, and sent
+only to Soniox and Anthropic. The page loads no outside scripts, and its content
+security policy only lets it connect to those two services.
+
+It is a test bench. It does not yet translate English replies into French, and
+in Safari on an iPhone the browser decides which microphone and speaker are
+used, which is why the real app has to be native.
+
+How it works, in `web/src/`:
+
+- `pcm-source.js` captures the microphone or a playing recording as 16 kHz audio.
+- Soniox's official browser kit streams it and returns words as they are heard.
+- `turns.js` joins the word pieces into turns: a new turn at a change of voice
+  or language, at a sentence end, after a pause, or when Soniox signals the
+  speaker has stopped. Fillers are shown but not sent on; English is assumed to
+  be the wearer. Words Soniox was unsure of (confidence under 0.6) are marked.
+- `interpreter.js` sends turns to Claude with the official SDK, one request at
+  a time; turns that arrive meanwhile go together in the next request. Each
+  request carries the conversation so far, which only grows at the end so that
+  it is reused at the cache-read price.
+
+To change and rebuild it:
+
+```
+cd web
+npm install
+npm test        # unit checks, build, then browser checks
+```
+
+The browser checks run the built page against stand-ins for Soniox and Claude:
+the Soniox stand-in replays a saved transcription of a test clip in step with
+the audio, and the Claude stand-in checks every request and answers in the
+expected format. They need `testdata/clips/ESLO2_REPAS_1330_600-900.wav` and
+its saved transcription (made by the commands under "Test data"). They show the
+page's own logic works. Whether the real services accept what it sends is only
+known once it has been run on a real device with real keys.
 
 ## Test data
 
