@@ -1,6 +1,6 @@
-# Table Interpreter
+# Le Gist
 
-A personal iPhone app that listens to a French conversation around a table and
+(The repository is still called table-interpreter.) A personal iPhone app that listens to a French conversation around a table and
 interprets it into English in the wearer's AirPods, privately, and translates
 their English replies back into French. Not for the App Store.
 
@@ -186,7 +186,8 @@ Settings (the button at the top right) holds:
   ones clipping; it lifts background noise equally), the device's own noise
   reduction (off unless chosen: it is made for one close voice), and the
   volume of the read-aloud English and of recordings;
-- the name shown at the top, kept on the device;
+- the name shown at the top, if the listener wants one of their own in place
+  of Le Gist, kept on the device;
 - how many people are speaking French. The interpreter is told, and the dots
   show it. Soniox has no setting for it, so it does not improve how well the
   voices are separated;

@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#06070c">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data:; media-src blob: https://huggingface.co https://*.hf.co; connect-src https://api.anthropic.com https://api.soniox.com https://api.eu.soniox.com wss://stt-rt.soniox.com wss://stt-rt.eu.soniox.com; worker-src blob:; base-uri 'none'; form-action 'none'">
-<title>Table Interpreter test page</title>
+<title>Le Gist</title>
 <style>
 :root {
   /* One column of conversation under a thin status bar. The controls sit in a
@@ -65,12 +65,12 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 var(
 main { max-width: 760px; margin: 0 auto; padding: 4px 16px 240px; display: flex; flex-direction: column; gap: 14px; }
 .hero { padding: 22px 2px 4px; }
 body.started .hero { display: none; }
-h1 { margin: 0; font: 650 28px/1.12 var(--display); letter-spacing: -.01em; text-wrap: balance;
+h1 { margin: 0; font: 650 34px/1.1 var(--display); letter-spacing: -.01em; text-wrap: balance;
   background: linear-gradient(100deg, var(--ice) 15%, #a9c1ff 55%, #ffb3c1 95%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 h2, h3, summary { margin: 0; font: 600 11.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--soft); }
 p { margin: 6px 0; }
 .sub { color: var(--soft); font-size: 14px; }
-.hero .sub { margin-top: 8px; }
+.hero .sub { margin-top: 8px; font-size: 15.5px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
 summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 2px 0; }
 summary::-webkit-details-marker { display: none; }
@@ -245,7 +245,7 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
 <body>
 <div class="sky" aria-hidden="true"></div>
 <header class="top">
-  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">Table Interpreter</span></div>
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">Le Gist</span></div>
   <div class="live">
     <span id="clock"></span><span id="status">not started</span>
     <button class="icon" id="openSettings" type="button" aria-label="Settings">
@@ -255,8 +255,8 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
 </header>
 <main>
   <section class="hero">
-    <h1 id="heroTitle">Listens to French. Tells you what was meant.</h1>
-    <p class="sub" id="heroSub">A test bench, not the finished app.</p>
+    <h1 id="heroTitle">Le Gist</h1>
+    <p class="sub" id="heroSub">Listens to French. Tells you what was meant.</p>
   </section>
 
   <div id="banner" role="alert"></div>
@@ -354,7 +354,7 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
     <section class="panel">
       <h3>Name</h3>
       <label for="appName">Name shown at the top</label>
-      <input id="appName" type="text" maxlength="40" placeholder="Table Interpreter" autocomplete="off">
+      <input id="appName" type="text" maxlength="40" placeholder="Le Gist" autocomplete="off">
       <p class="sub">Kept only in this browser on this device, like the keys and the glossary.</p>
     </section>
 

@@ -197,12 +197,15 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   // Settings: say how many people there are, and add a name and a meaning to the glossary.
   await page.selectOption('#people', '4')
   // The name at the top can be changed, and is kept on the device only.
-  assert.equal(await page.textContent('#heroTitle'), 'Listens to French. Tells you what was meant.')
+  assert.equal(await page.textContent('#heroTitle'), 'Le Gist')
+  assert.equal(await page.title(), 'Le Gist')
   await page.fill('#appName', 'À table chez les Dupont')
   assert.equal(await page.textContent('.brand .name'), 'À table chez les Dupont')
   assert.equal(await page.title(), 'À table chez les Dupont')
   assert.equal(await page.textContent('#heroTitle'), 'À table chez les Dupont', 'a name of their own becomes the headline')
-  assert.equal(await page.textContent('#heroSub'), 'Listens to French. Tells you what was meant.')
+  await page.fill('#appName', '')
+  assert.equal(await page.textContent('.brand .name'), 'Le Gist', 'clearing it returns to Le Gist')
+  await page.fill('#appName', 'À table chez les Dupont')
   // Sound: turn the microphone up to the maximum.
   assert.equal(await page.textContent('#micGainValue'), 'normal')
   await page.evaluate(() => {
