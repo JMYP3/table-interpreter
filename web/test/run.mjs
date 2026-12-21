@@ -52,7 +52,7 @@ function mockSoniox(page, record, { reject = false } = {}) {
         const t = saved[next++]
         tokens.push({ text: t.text, start_ms: t.start_ms, end_ms: t.end_ms, confidence: t.confidence, is_final: true, speaker: t.speaker, language: t.language })
         const after = saved[next]
-        if (!after || after.start_ms - t.end_ms > 800) tokens.push({ text: '<end>', is_final: true, confidence: 1 })
+        if (config.enable_endpoint_detection !== false && (!after || after.start_ms - t.end_ms > 800)) tokens.push({ text: '<end>', is_final: true, confidence: 1 })
       }
       for (let i = next; i < saved.length && saved[i].end_ms <= ms; i++) {
         const t = saved[i]
@@ -196,6 +196,8 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.ok(await page.locator('#mic option').count() >= 2, 'the microphones are listed once the page may use one')
   // Settings: say how many people there are, and add a name and a meaning to the glossary.
   await page.selectOption('#people', '4')
+  await page.fill('#names', 'Muriel, Jean-Paul et Luc')
+  assert.equal(await page.isChecked('#voiceFirst'), false, 'end-of-speech detection stays on unless asked')
   // The name at the top can be changed, and is kept on the device only.
   assert.equal(await page.textContent('#heroTitle'), 'Le Gist')
   assert.equal(await page.title(), 'Le Gist')
@@ -251,6 +253,11 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(c.enable_endpoint_detection, true)
   assert.ok(c.context.terms.includes('relou'))
   assert.ok(c.context.terms.includes('Muriel'), 'glossary entries are sent to Soniox to listen out for')
+  assert.equal(c.context.terms.filter((term) => term === 'Muriel').length, 1, 'a name already in the glossary is not repeated')
+  assert.ok(c.context.terms.includes('Jean-Paul') && c.context.terms.includes('Luc'), 'the names at the table are listened out for')
+  assert.deepEqual(c.context.general.find((entry) => entry.key === 'participants'),
+    { key: 'participants', value: '4 French speakers, among them Muriel, Jean-Paul and Luc. One English speaker also takes part now and then.' })
+  assert.equal(c.context.general.find((entry) => entry.key === 'setting').value, 'A family meal at home. Several people talk informally, often over each other.')
   assert.equal(c.api_key, undefined, 'the key must not travel in the opening message')
 
   // What the page asked Claude for.
@@ -270,6 +277,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
     assert.equal(body.stream, true)
     assert.ok(body.system[0].text.startsWith('You are a simultaneous interpreter'))
     assert.match(body.system[0].text, /About 4 people are speaking French/)
+    assert.match(body.system[0].text, /- The people at the table include Muriel, Jean-Paul and Luc\. These are names/)
     assert.match(body.system[0].text, /  - relou: annoying\n  - Muriel\n/, 'the listener\'s own entries reach the interpreter')
     assert.doesNotMatch(body.system[0].text, /bagnole/, 'built-in words without a meaning are not sent to the interpreter')
     assert.equal(body.messages.length, 1)
@@ -371,7 +379,10 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(await page.locator('.turn.pending').count(), 0, 'no line is left waiting after stopping')
   const log = await logText(page)
   assert.match(log, /SUMMARY/)
-  assert.match(log, /start: .* mic=\u00d77\.9 noise-reduction=off volume=100%/)
+  assert.match(log, /start: .* mic=\u00d77\.9 noise-reduction=off volume=100% people=4 names=3 voice-labels-first=off /)
+  assert.match(log, /voices told apart: \d+ \(4 people expected\), hidden: none, voice-labels-first off/)
+  assert.doesNotMatch(log, /Muriel|Jean-Paul/, 'names are counted in the log, never written out')
+  assert.match(await page.textContent('#statVoices'), /^Voices told apart so far: \d+ \(you said 4 people\)\.$/)
   assert.match(log, /microphone: "Fake[^"]*" noise-reduction=/)
   assert.match(await page.textContent('#micInUse'), /^In use: Fake/)
   assert.doesNotMatch(log, / error /)
@@ -432,7 +443,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 
 // --- 5. the API refuses an optional setting --------------------------------
 {
-  const { context, page, calls } = await open({ claude: { refuseFallbacks: true } })
+  const { context, page, calls, record } = await open({ claude: { refuseFallbacks: true } })
   assert.equal(await page.inputValue('#model'), 'claude-sonnet-5-5')
   const second = await page.locator('#mic option').nth(2).getAttribute('value')
   await page.selectOption('#mic', second)
@@ -442,6 +453,9 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(calls[0].body.fallbacks, 'default')
   assert.match(calls[0].body.system[0].text, /one-to-one conversation/)
   assert.equal(await page.locator('#seats i').count(), 1, 'one dot for the one French speaker')
+  assert.match(record.config.context.general.find((entry) => entry.key === 'setting').value, /^Two people in conversation/)
+  assert.equal(record.config.context.general.find((entry) => entry.key === 'participants').value, 'One French speaker and one English speaker.')
+  assert.equal(await page.locator('.turn .hide').count(), 0, 'with one voice there is nothing to hide')
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#turns .turn.speech')].every((el) => el.dataset.voice === '1')),
     'every French line is the same voice, whatever labels the listening software gave')
   assert.deepEqual(calls[0].body.thinking, { type: 'between_tools' })
@@ -453,6 +467,81 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   await page.click('#go')
   await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
   console.log('5. a refused optional setting is dropped and the session carries on')
+  await context.close()
+}
+
+// --- 6. favouring the voice labels, and hiding a voice ----------------------
+{
+  const { context, page, problems, record, calls } = await open()
+  await page.selectOption('#model', 'claude-haiku-5-5')
+  await page.selectOption('#people', '4')
+  await page.check('#voiceFirst')
+  await begin(page)
+  await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 8, null, { timeout: 90000 })
+  assert.equal(record.config.enable_endpoint_detection, false, 'end-of-speech detection is turned off when asked')
+  assert.doesNotMatch(await logText(page), /closed-by=endpoint/, 'turns are closed without an end-of-speech signal')
+  assert.match(await logText(page), /voice-labels-first=on/)
+
+  // Hide the voice that speaks most: tap one of its lines, then "hide voice".
+  const voice = await page.evaluate(() => {
+    const counts = {}
+    for (const el of document.querySelectorAll('#turns .turn.shown')) counts[el.dataset.voice] = (counts[el.dataset.voice] || 0) + 1
+    return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]
+  })
+  const row = page.locator(`#turns .turn.shown[data-voice="${voice}"]`).last()
+  await row.locator('.en').click()
+  assert.equal(await row.locator('.hide').textContent(), `hide voice ${voice}`)
+  await row.locator('.hide').click()
+  await sleep(300)   // anything sent before the tap has reached the stand-in by now
+  const before = calls.length
+  assert.equal(await page.locator(`#turns .turn[data-voice="${voice}"]:not(.away)`).count(), 0, 'every line of that voice is marked')
+  assert.equal(await page.locator(`#turns .turn[data-voice="${voice}"]`).first().isVisible(), false, 'and is off the screen')
+  assert.equal(await page.textContent('#toastText'), `Voice ${voice} is hidden from now on.`)
+  assert.equal(await page.isVisible('#toastUndo'), true)
+  assert.equal(await page.locator('#seats i.away').count(), 1, 'its dot is shown as hidden')
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-hidden-voice.png') })
+  // What it says next is kept off the screen and is not sent for interpreting.
+  await page.waitForFunction((v) => [...document.querySelectorAll(`#turns .turn.away.skipped[data-voice="${v}"] .en`)]
+    .some((e) => e.textContent === '(voice was hidden, not interpreted)'), voice, { timeout: 60000 })
+  await sleep(1500)
+  for (const call of calls.slice(before)) {
+    const fresh = call.body.messages[0].content.at(-1).text
+    assert.doesNotMatch(fresh, new RegExp(`^\\d+\\|S${voice}: `, 'm'), 'a hidden voice is not sent to the interpreter')
+  }
+  assert.match(await logText(page), new RegExp(`voice ${voice} hidden`))
+  assert.match(await logText(page), new RegExp(`turn \\d+ voice=${voice} \\(hidden\\)`))
+  // Settings lists it, and can bring it back.
+  await page.click('#openSettings')
+  assert.equal(await page.locator('#hiddenList button').count(), 1)
+  assert.equal(await page.textContent('#hiddenList button'), `Show voice ${voice} again`)
+  assert.match(await page.textContent('#statVoices'), /, 1 hidden\.$/)
+  if (shots) {
+    await page.locator('#hiddenBox').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: path.join(shots, 'phone-settings-voices.png') })
+  }
+  await page.click('#hiddenList button')
+  assert.equal(await page.isVisible('#hiddenBox'), false)
+  await page.click('#closeSettings')
+  assert.equal(await page.locator('#turns .turn.away').count(), 0, 'its lines are back')
+  assert.equal(await page.locator('#seats i.away').count(), 0)
+  // Once it is back, what it says is interpreted again.
+  const shownBefore = await page.locator(`#turns .turn.shown[data-voice="${voice}"]`).count()
+  await page.waitForFunction(([v, n]) => document.querySelectorAll(`#turns .turn.shown[data-voice="${v}"]`).length > n, [voice, shownBefore], { timeout: 60000 })
+  // Hide it again and use Undo.
+  const again = page.locator(`#turns .turn.shown[data-voice="${voice}"]`).last()
+  await again.locator('.en').click()
+  await again.locator('.hide').click()
+  assert.equal(await page.locator('#seats i.away').count(), 1)
+  await page.click('#toastUndo')
+  assert.equal(await page.locator('#turns .turn.away').count(), 0, 'Undo brings the voice back')
+  assert.equal(await page.textContent('#toastText'), `Voice ${voice} is shown again.`)
+  assert.equal(await page.isVisible('#toastUndo'), false)
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
+  assert.match(await logText(page), /voices told apart: \d+ \(4 people expected\), hidden: none, voice-labels-first on/)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'no sideways scrolling on a phone')
+  assert.deepEqual(problems, [])
+  console.log(`6. voice labels first, and voice ${voice} hidden and brought back: ${await interpreted(page)} turns interpreted`)
   await context.close()
 }
 

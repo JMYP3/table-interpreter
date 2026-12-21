@@ -113,6 +113,53 @@ function tokens(words, { speaker = '1', language = 'fr', start = 0, conf = 0.95,
   const without = list.filter((e) => e.fr !== 'boîte')
   assert.deepEqual(restore(without, base).map((e) => e.fr), ['Relou', 'Muriel', 'fric', 'boîte'])
   assert.equal(clean([{ fr: '' }, { fr: 'a' }, { fr: 'A' }, null]).length, 1)
+
+  // Who is at the table: told to Soniox and to the interpreter.
+  const { parseNames, participants } = await import('../src/glossary.js')
+  assert.deepEqual(parseNames(' Muriel, Jean-Paul et Luc ;muriel\nAnne & Guy and  Zoé '), ['Muriel', 'Jean-Paul', 'Luc', 'Anne', 'Guy', 'Zoé'])
+  assert.deepEqual(parseNames(''), [])
+  assert.equal(parseNames('a,b,c,d,e,f,g,h,i,j,k,l,m,n').length, 12)
+  assert.equal(participants(0), '')
+  assert.equal(participants(4), '4 French speakers. One English speaker also takes part now and then.')
+  assert.equal(participants(4, ['Muriel', 'Luc']), '4 French speakers, among them Muriel and Luc. One English speaker also takes part now and then.')
+  assert.equal(participants(2, ['Muriel', 'Luc']), '2 French speakers: Muriel and Luc. One English speaker also takes part now and then.')
+  assert.equal(participants(0, ['Muriel']), 'The French speakers include Muriel. One English speaker also takes part now and then.')
+  assert.equal(participants(1, ['Muriel', 'Luc']), 'One French speaker (Muriel) and one English speaker.')
+  assert.deepEqual(sonioxContext(base, list).general, base.general, 'nothing is added when nothing is known')
+  const told = sonioxContext(base, list, { people: 3, names: ['muriel', 'Luc'] })
+  assert.deepEqual(told.general, [{ key: 'setting', value: 'A meal' }, { key: 'participants', value: '3 French speakers, among them muriel and Luc. One English speaker also takes part now and then.' }])
+  assert.deepEqual(told.terms, ['Luc', 'Relou', 'Muriel', 'boîte', 'fric'], 'names are listened out for, without repeating a glossary entry')
+  assert.equal(base.general.length, 1, 'the built-in context is not changed')
+  assert.match(sonioxContext(base, list, { people: 1 }).general[0].value, /^Two people in conversation/)
+  assert.match(listenerNotes(defaults(base), 4, ['Muriel', 'Luc']), /- The people at the table include Muriel and Luc\. These are names: keep them as they are\.\n- About 4 people/)
+  assert.match(listenerNotes(defaults(base), 1, ['Muriel', 'Luc']), /- The person speaking French is Muriel\. /)
+}
+
+// --- without end-of-speech signals ------------------------------------------
+{
+  // With "favour telling voices apart", Soniox sends no end-of-speech signal.
+  // Turns are still closed: by a new voice, a finished sentence, a gap, or a pause.
+  const turns = []
+  const b = new TurnBuilder({ onTurn: (t) => turns.push(t) })
+  b.addResult({ tokens: tokens(['Il', 'a', 'changé', 'de', 'boîte.']) }, 1000)
+  b.addResult({ tokens: tokens(['Elle', 'arrive', 'demain'], { start: 1700 }) }, 2000)
+  assert.deepEqual(turns.map((t) => [t.text, t.closedBy]), [['Il a changé de boîte.', 'boundary']])
+  b.addResult({ tokens: tokens(['Ah', 'bon', 'vraiment'], { speaker: '2', start: 2700 }) }, 3000)
+  assert.equal(turns[1].text, 'Elle arrive demain')
+  b.tick(3500)
+  assert.equal(turns.length, 2, 'a short pause does not close the turn')
+  b.tick(4600)
+  assert.deepEqual([turns[2].text, turns[2].closedBy, turns[2].speaker], ['Ah bon vraiment', 'pause', '2'])
+}
+
+// --- taking back turns that are waiting --------------------------------------
+{
+  const { Interpreter } = await import('../src/interpreter.js')
+  const interpreter = new Interpreter({ apiKey: 'test', model: 'claude-haiku-5-5', system: '', prices: {}, onTurn() {}, onUsage() {}, onLog() {} })
+  interpreter.busy = true   // as if a request were under way, so pushed turns wait
+  for (const [id, speaker] of [[1, '1'], [2, '3'], [3, '1'], [4, '3']]) interpreter.push({ id, speaker, marked: 'x' })
+  assert.deepEqual(interpreter.drop((turn) => turn.speaker === '3').map((turn) => turn.id), [2, 4])
+  assert.deepEqual(interpreter.queue.map((turn) => turn.id), [1, 3])
 }
 
 // --- microphone boost -------------------------------------------------------

@@ -10,13 +10,15 @@ import prices from '../../costs/prices.json'
 import { PcmSource, SAMPLE_RATE } from './pcm-source.js'
 import { TurnBuilder } from './turns.js'
 import { Interpreter, MODELS } from './interpreter.js'
-import { defaults, clean, upsert, restore, sonioxContext, listenerNotes } from './glossary.js'
+import { defaults, clean, upsert, restore, sonioxContext, listenerNotes, parseNames } from './glossary.js'
 
 const $ = (id) => document.getElementById(id)
 const SAMPLE_BASE = 'https://huggingface.co/datasets/BrunoHays/ESLO/resolve/main/audio/'
 const SONIOX_MODEL = 'stt-rt-v6'
 const DEFAULT_MODEL = 'claude-sonnet-5-5'
 const SPEAKER_COLOURS = 8   // and seats around the button
+// Settings that are read once, when Start is pressed.
+const LOCKED_WHILE_LISTENING = ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'names', 'voiceFirst', 'speak', 'noise', 'mic']
 
 const store = {
   get(key, fallback = '') {
@@ -131,11 +133,87 @@ function nowReadable(entry) {
   entry.readable = true
   const el = entry.el
   el.classList.add('shown')
+  if (el.classList.contains('away')) return   // a hidden voice does not break up the others' lines
   if (session.lastVoice === entry.turn.speaker) el.classList.add('cont')
   session.lastVoice = entry.turn.speaker
   session.fresh.push(el)
   if (session.fresh.length > 2) session.fresh.shift().classList.add('dim')
   reveal(entry)
+}
+
+// A short message near the top, with an Undo where there is something to undo.
+let toastTimer = null
+function hideToast() {
+  clearTimeout(toastTimer)
+  $('toast').hidden = true
+}
+function toast(message, undo = null) {
+  $('toastText').textContent = message
+  $('toastUndo').hidden = !undo
+  $('toastUndo').onclick = undo ? () => {
+    hideToast()
+    undo()
+  } : null
+  $('toast').hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(hideToast, 8000)
+}
+
+// Hiding a voice. A television, or someone at the next table, is given a voice
+// number like anyone else. Hiding that voice takes its lines off the screen
+// and stops sending them for interpreting. The numbers belong to one listening
+// stream: if the stream has to start afresh, nothing is hidden any more.
+const AWAY_TEXT = '(voice was hidden, not interpreted)'
+const canHide = (speaker) => /^\d+$/.test(String(speaker))
+function showAway(entry, away) {
+  entry.el.classList.toggle('away', away)
+  if (entry.hideEl) entry.hideEl.textContent = `${away ? 'show' : 'hide'} voice ${entry.turn.speaker}${away ? ' again' : ''}`
+}
+function notInterpreted(entry) {
+  entry.state = 'away'
+  entry.el.classList.remove('pending')
+  entry.el.classList.add('skipped')
+  entry.enEl.textContent = AWAY_TEXT
+}
+function showHidden() {
+  const hidden = session ? [...session.hidden].sort((a, b) => Number(a) - Number(b)) : []
+  seats.forEach((dot, index) => dot.classList.toggle('away', hidden.includes(String(index + 1))))
+  $('hiddenBox').hidden = hidden.length === 0
+  const list = $('hiddenList')
+  list.textContent = ''
+  for (const voice of hidden) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'small'
+    button.textContent = `Show voice ${voice} again`
+    button.addEventListener('click', () => setVoiceHidden(voice, false, true))
+    list.append(button)
+  }
+}
+function setVoiceHidden(speaker, hidden, quiet = false) {
+  const current = session
+  if (!current) return
+  const voice = String(speaker)
+  if (hidden) {
+    current.hidden.add(voice)
+    // Lines of this voice that are still waiting to be sent are taken back.
+    for (const turn of current.interpreter.drop((waiting) => String(waiting.speaker) === voice)) {
+      const entry = current.turns.get(turn.id)
+      if (entry) notInterpreted(entry)
+    }
+  } else {
+    current.hidden.delete(voice)
+  }
+  for (const entry of current.turns.values()) {
+    if (entry.epoch === current.epoch && String(entry.turn.speaker) === voice) showAway(entry, hidden)
+  }
+  showHidden()
+  updateStats()
+  log(`voice ${voice} ${hidden ? 'hidden' : 'shown again'}`)
+  if (!quiet) {
+    toast(hidden ? `Voice ${voice} is hidden from now on.` : `Voice ${voice} is shown again.`,
+      hidden ? () => setVoiceHidden(voice, false) : null)
+  }
 }
 
 function clock(seconds) {
@@ -361,6 +439,22 @@ function renderTurn(entry) {
   head.append(who, delay)
   const foot = document.createElement('div')
   foot.className = 'foot'
+  if (session && !session.oneVoice && canHide(turn.speaker)) {
+    const hide = document.createElement('button')
+    hide.type = 'button'
+    hide.className = 'hide'
+    hide.textContent = `hide voice ${turn.speaker}`
+    hide.addEventListener('click', () => {
+      if (!session) return
+      if (entry.epoch !== session.epoch) {
+        toast('The voices have been renumbered since this line. Tap a newer line instead.')
+        return
+      }
+      setVoiceHidden(turn.speaker, !session.hidden.has(String(turn.speaker)))
+    })
+    foot.append(hide)
+    entry.hideEl = hide
+  }
   const flag = document.createElement('button')
   flag.type = 'button'
   flag.className = 'flag'
@@ -422,6 +516,10 @@ function updateStats() {
   const typical = median(session.delays)
   $('statDelay').textContent = typical === null ? '-' : `${(typical / 1000).toFixed(1)} s`
   $('clock').textContent = clock(seconds)
+  $('statVoices').textContent = session.oneVoice || session.voices.size === 0 ? ''
+    : `Voices told apart so far: ${session.voices.size}`
+      + `${session.people ? ` (you said ${session.people} people)` : ''}`
+      + `${session.hidden.size ? `, ${session.hidden.size} hidden` : ''}.`
   document.body.classList.toggle('thinking', !session.finished && Boolean(session.interpreter.busy))
 }
 
@@ -459,7 +557,7 @@ function onInterpreted(id, patch) {
       }
     }
   }
-  if (patch.state === 'done' && patch.english && session.speak) speak(patch.english)
+  if (patch.state === 'done' && patch.english && session.speak && !el.classList.contains('away')) speak(patch.english)
 }
 
 async function start() {
@@ -479,6 +577,9 @@ async function start() {
   }
   banner('')
   const people = Number($('people').value) || 0
+  const names = parseNames($('names').value)
+  // In a one-to-one conversation the voice labels are not used, so there is nothing to favour.
+  const voiceFirst = $('voiceFirst').checked && people !== 1
   store.set('people', $('people').value)
   store.set('sonioxKey', sonioxKey)
   store.set('claudeKey', claudeKey)
@@ -512,6 +613,7 @@ async function start() {
   $('preview').textContent = ''
   clearSeats()
   ensureSeats(people)
+  hideToast()
   follow = true
   unseen = 0
   latestEl = null
@@ -520,7 +622,7 @@ async function start() {
   const interpreter = new Interpreter({
     apiKey: claudeKey,
     model,
-    system: systemPrompt + listenerNotes(glossaryEntries, people),
+    system: systemPrompt + listenerNotes(glossaryEntries, people, names),
     prices: prices.claude_usd_per_million_tokens,
     onTurn: onInterpreted,
     onUsage: (totals, call) => {
@@ -555,18 +657,26 @@ async function start() {
     onTurn: (turn) => {
       const current = session
       if (!current) return
+      const away = current.hidden.has(String(turn.speaker))
       const entry = {
         turn,
         key: `${current.id}-${turn.id}`,
         state: turn.kind,
+        epoch: current.epoch,
         spokenAt: current.timeBase() != null && turn.endMs != null ? current.timeBase() + turn.endMs : null,
         closedAt: Date.now(),
       }
       current.turns.set(turn.id, entry)
       renderTurn(entry)
+      if (away) {
+        if (turn.kind === 'speech') notInterpreted(entry)
+        showAway(entry, true)
+      }
       showSpeaking(turn.speaker)
-      log(`turn ${turn.id} voice=${turn.speaker} lang=${turn.language || '?'} kind=${turn.kind} words=${turn.words.length} `
+      if (!current.oneVoice && canHide(turn.speaker)) current.voices.add(String(turn.speaker))
+      log(`turn ${turn.id} voice=${turn.speaker}${away ? ' (hidden)' : ''} lang=${turn.language || '?'} kind=${turn.kind} words=${turn.words.length} `
         + `closed-by=${turn.closedBy} heard-after=${entry.spokenAt ? entry.closedAt - entry.spokenAt : '-'}ms`)
+      if (away) return   // a hidden voice is not sent for interpreting
       if (turn.kind === 'speech') interpreter.push(turn)
       else if (turn.kind === 'own') interpreter.aside(turn)
     },
@@ -585,8 +695,11 @@ async function start() {
     language_hints: ['fr', 'en'],
     enable_speaker_diarization: true,
     enable_language_identification: true,
-    enable_endpoint_detection: true,
-    context: sonioxContext(glossary, glossaryEntries),
+    // Soniox says its voice labels are most accurate without end-of-speech
+    // detection. Without it the words are confirmed on a rolling basis instead
+    // of at each pause, so turns are closed by the other rules in turns.js.
+    enable_endpoint_detection: !voiceFirst,
+    context: sonioxContext(glossary, glossaryEntries, { people, names }),
     source,
     auto_reconnect: true,
   })
@@ -600,6 +713,12 @@ async function start() {
     delays: [],
     fresh: [],
     lastVoice: null,
+    people,
+    oneVoice: people === 1,
+    voiceFirst,
+    voices: new Set(),   // voice numbers Soniox has used
+    hidden: new Set(),   // voice numbers the listener has hidden
+    epoch: 0,            // goes up when the stream starts afresh and renumbers voices
     restartMs: 0,
     timeBase() { return source.startedAt === null ? null : source.startedAt + this.restartMs },
     timer: setInterval(() => {
@@ -609,6 +728,7 @@ async function start() {
     stopping: false,
   }
   const mine = session
+  showHidden()
 
   recording.on('result', (result) => builder.addResult(result))
   recording.on('endpoint', () => builder.endpoint())
@@ -626,8 +746,15 @@ async function start() {
     setStatus('listening', 'live')
   })
   recording.on('session_restart', () => {
-    // A new stream counts time from zero again.
+    // A new stream counts time from zero again, and numbers the voices afresh.
     if (source.startedAt !== null) mine.restartMs = (source.samplesSent / SAMPLE_RATE) * 1000
+    mine.epoch++
+    if (mine.hidden.size && session === mine) {
+      mine.hidden.clear()
+      showHidden()
+      log('the stream started afresh and renumbered the voices: no voice is hidden now', 'warn')
+      toast('The connection restarted and the voices were renumbered, so no voice is hidden now.')
+    }
   })
   recording.on('error', (error) => {
     log(`soniox error: ${error && error.code ? `${error.code} ` : ''}${error && error.message ? error.message : error}`, 'error')
@@ -640,14 +767,14 @@ async function start() {
 
   log(`start: source=${choice === 'mic' ? 'microphone' : choice} interpreter=${model} speak=${session.speak} `
     + `mic=\u00d7${micGain().toFixed(1)} noise-reduction=${$('noise').checked ? 'on' : 'off'} volume=${$('volume').value}% `
-    + `people=${people || 'not given'} glossary=${glossaryEntries.length} `
+    + `people=${people || 'not given'} names=${names.length} voice-labels-first=${voiceFirst ? 'on' : 'off'} glossary=${glossaryEntries.length} `
     + `(${glossaryEntries.filter((entry) => entry.en || !entry.builtin).length} of the listener's own) `
     + `audio=${ctx.sampleRate}Hz page=${location.protocol}`)
   setStatus('connecting', 'wait')
   $('go').textContent = 'Stop'
   document.body.classList.add('running', 'started')
   window.scrollTo({ top: 0 })
-  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak', 'noise', 'mic']) $(id).disabled = true
+  for (const id of LOCKED_WHILE_LISTENING) $(id).disabled = true
   try {
     if (navigator.wakeLock) mine.wake = await navigator.wakeLock.request('screen')
   } catch { /* the screen may dim; listening carries on while the page is open */ }
@@ -691,7 +818,7 @@ async function stop(failed = false) {
   document.body.classList.remove('running', 'thinking')
   $('preview').textContent = ''
   $('go').textContent = 'Start'
-  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak', 'noise', 'mic']) $(id).disabled = false
+  for (const id of LOCKED_WHILE_LISTENING) $(id).disabled = false
   setStatus(failed ? 'stopped after an error' : 'stopped', failed ? 'bad' : '')
   if (session === current) session = { ...current, finished: true }
 }
@@ -713,6 +840,9 @@ function summarise(current) {
     'SUMMARY',
     `  interpreter ${current.model}, audio ${seconds.toFixed(0)} s`,
     `  turns: ${kinds.speech} interpreted or skipped, ${kinds.filler} fillers, ${kinds.own} in English; outcomes ${JSON.stringify(states)}`,
+    current.oneVoice ? '  voices: one-to-one, labels not used'
+      : `  voices told apart: ${current.voices.size} (${current.people ? `${current.people} people expected` : 'number of people not given'}), `
+        + `hidden: ${current.hidden.size ? [...current.hidden].join(' ') : 'none'}, voice-labels-first ${current.voiceFirst ? 'on' : 'off'}`,
     `  delay from end of French to English appearing: typical ${at(0.5)}, slowest tenth ${at(0.9)} (${sorted.length} turns)`,
     `  claude: ${totals.calls} requests, input ${totals.input}, output ${totals.output}, cache read ${totals.cacheRead}, `
       + `cache write ${totals.cacheWrite}, context rebuilt ${totals.rebuilds} times, `
@@ -757,6 +887,10 @@ function init() {
   $('claudeKey').value = store.get('claudeKey')
   $('speak').checked = store.get('speak') === '1'
   $('people').value = store.get('people')
+  $('names').value = store.get('names')
+  $('names').addEventListener('input', () => store.set('names', $('names').value))
+  $('voiceFirst').checked = store.get('voiceFirst') === '1'
+  $('voiceFirst').addEventListener('change', () => store.set('voiceFirst', $('voiceFirst').checked ? '1' : ''))
   $('micGain').value = store.get('micGain', '0')
   $('volume').value = store.get('volume', '100')
   $('noise').checked = store.get('noise') === '1'

@@ -188,11 +188,28 @@ Settings (the button at the top right) holds:
   volume of the read-aloud English and of recordings;
 - the name shown at the top, if the listener wants one of their own in place
   of Le Gist, kept on the device;
-- how many people are speaking French. The interpreter is told, and the dots
-  show it. Soniox has no setting for it, so it does not improve how well the
-  voices are separated. With 1 (a one-to-one conversation) the voice labels
-  are ignored: every French line is the same person, English is the listener,
-  and short answers such as "ouais" are interpreted, not dropped as filler;
+- how many people are speaking French, and optionally their first names. The
+  interpreter is told, the dots show the number, and Soniox is told who is
+  taking part in the context it is given before listening starts (it has no
+  setting for an exact number of voices; whether this helps it tell voices
+  apart is Soniox's claim and is not yet measured here). The names are also
+  sent as words to listen out for. They are kept on the device, counted in the
+  log and never written to it. With 1 (a one-to-one conversation) the voice
+  labels are ignored: every French line is the same person, English is the
+  listener, and short answers such as "ouais" are interpreted, not dropped as
+  filler;
+- "favour telling voices apart over speed": turns off Soniox's end-of-speech
+  detection, which Soniox says gives its most accurate voice labels. Turns are
+  then closed by the other rules in `turns.js`, and the English may arrive
+  later. The number of voices told apart is shown with the session's figures
+  and in the log, so the two settings can be compared on the same recording.
+  Not yet measured on the real service;
+- hidden voices. Tapping a line and then "hide voice" hides every line from
+  that voice, such as a television, and stops sending that voice for
+  interpreting. Undo is offered at once, and Settings lists the hidden voices
+  with a way to bring each back. If Soniox has merged that voice with a real
+  person, that person is hidden too. Voice numbers belong to one listening
+  stream, so if the stream has to start afresh nothing is hidden any more;
 - the glossary: the built-in list of slang plus the listener's own words and
   names, each with an optional meaning. Every entry is sent to Soniox to listen
   out for. Only the listener's own entries, and any with a meaning, are given

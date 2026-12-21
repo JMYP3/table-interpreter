@@ -83,6 +83,13 @@ export class Interpreter {
     this.asides.push(turn)
   }
 
+  // Takes back turns that are still waiting to be sent, and returns them.
+  drop(test) {
+    const dropped = this.queue.filter(test)
+    this.queue = this.queue.filter((turn) => !test(turn))
+    return dropped
+  }
+
   stop() {
     this.stopped = true
     this.queue = []

@@ -41,14 +41,64 @@ export function restore(list, base) {
   return clean([...list, ...defaults(base)])
 }
 
-export function sonioxContext(base, list) {
-  return { general: base.general, terms: list.map((entry) => entry.fr) }
+// Names typed as "Marie, Paul et Luc": split, tidied, no repeats, at most 12.
+export function parseNames(text) {
+  const seen = new Set()
+  const out = []
+  for (const part of String(text ?? '').split(/[,;\n]|\s+(?:and|et)\s+|\s*&\s*/i)) {
+    const name = tidy(part, 30)
+    const key = name.toLowerCase()
+    if (!name || seen.has(key)) continue
+    seen.add(key)
+    out.push(name)
+    if (out.length >= 12) break
+  }
+  return out
+}
+
+function listOf(names) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+// Who is taking part, in a sentence, or '' when nothing is known.
+export function participants(people, names = []) {
+  if (people === 1) {
+    return `One French speaker${names.length ? ` (${names[0]})` : ''} and one English speaker.`
+  }
+  const english = 'One English speaker also takes part now and then.'
+  if (people && names.length) {
+    const who = names.length >= people ? `: ${listOf(names)}` : `, among them ${listOf(names)}`
+    return `${people} French speakers${who}. ${english}`
+  }
+  if (people) return `${people} French speakers. ${english}`
+  if (names.length) return `The French speakers include ${listOf(names)}. ${english}`
+  return ''
+}
+
+// What Soniox is told before it starts listening: the setting, who is there,
+// and the words and names to listen out for.
+export function sonioxContext(base, list, table = {}) {
+  const people = table.people || 0
+  const names = table.names || []
+  const general = base.general.map((entry) => (
+    people === 1 && entry.key === 'setting'
+      ? { key: 'setting', value: 'Two people in conversation. One speaks informal French, the other speaks English.' }
+      : { ...entry }
+  ))
+  const who = participants(people, names)
+  if (who) general.push({ key: 'participants', value: who })
+  const terms = list.map((entry) => entry.fr)
+  const known = new Set(terms.map((term) => term.toLowerCase()))
+  return { general, terms: [...names.filter((name) => !known.has(name.toLowerCase())), ...terms] }
 }
 
 // Text added to the end of the interpreter's instructions. Empty when there is
 // nothing to say, so the instructions stay exactly as tested.
-export function listenerNotes(list, people) {
+export function listenerNotes(list, people, names = []) {
   const lines = []
+  if (names.length) {
+    lines.push(`- ${people === 1 ? 'The person speaking French is' : 'The people at the table include'} ${listOf(people === 1 ? names.slice(0, 1) : names)}. These are names: keep them as they are.`)
+  }
   if (people === 1) {
     lines.push('- This is a one-to-one conversation: one person is speaking French with the listener, who speaks English. Every French turn is that person. Short answers such as yes or no are answers to the listener, so pass them on.')
   } else if (people) {
