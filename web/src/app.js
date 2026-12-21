@@ -144,10 +144,16 @@ function clock(seconds) {
 }
 
 // The name at the top is the listener's own, kept on the device.
+const TAGLINE = 'Listens to French. Tells you what was meant.'
 function showName() {
-  const name = store.get('appName').trim() || 'Table Interpreter'
+  const own = store.get('appName').trim()
+  const name = own || 'Table Interpreter'
   document.querySelector('.brand .name').textContent = name
+  document.querySelector('.brand').classList.toggle('long', name.length > 18)
   document.title = name
+  // With a name of their own, it becomes the headline and the description moves under it.
+  $('heroTitle').textContent = own || TAGLINE
+  $('heroSub').textContent = own ? TAGLINE : 'A test bench, not the finished app.'
 }
 
 function openSettings(focusId) {

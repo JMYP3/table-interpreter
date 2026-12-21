@@ -197,9 +197,12 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   // Settings: say how many people there are, and add a name and a meaning to the glossary.
   await page.selectOption('#people', '4')
   // The name at the top can be changed, and is kept on the device only.
-  await page.fill('#appName', 'La table des Dupont')
-  assert.equal(await page.textContent('.brand .name'), 'La table des Dupont')
-  assert.equal(await page.title(), 'La table des Dupont')
+  assert.equal(await page.textContent('#heroTitle'), 'Listens to French. Tells you what was meant.')
+  await page.fill('#appName', 'À table chez les Dupont')
+  assert.equal(await page.textContent('.brand .name'), 'À table chez les Dupont')
+  assert.equal(await page.title(), 'À table chez les Dupont')
+  assert.equal(await page.textContent('#heroTitle'), 'À table chez les Dupont', 'a name of their own becomes the headline')
+  assert.equal(await page.textContent('#heroSub'), 'Listens to French. Tells you what was meant.')
   // Sound: turn the microphone up to the maximum.
   assert.equal(await page.textContent('#micGainValue'), 'normal')
   await page.evaluate(() => {
@@ -287,6 +290,10 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   // While listening: the set-up is folded away, the newest line sits clear of
   // the controls, and a dot has appeared for each voice heard.
   assert.equal(await page.evaluate(() => document.getElementById('settings').open), false)
+  assert.ok(await page.evaluate(() => {
+    const name = document.querySelector('.brand .name')
+    return name.scrollWidth <= name.clientWidth
+  }), 'a long name fits in the top bar on a phone')
   assert.equal(await page.locator('#seats i').count(), 4, 'a dot for each person expected')
   assert.ok(await page.locator('#seats i.heard').count() >= 2, 'filled in for each voice heard')
   await sleep(700)

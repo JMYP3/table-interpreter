@@ -44,6 +44,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 var(
 }
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; font: 600 15px var(--display); letter-spacing: .01em; white-space: nowrap; }
 .brand .name { overflow: hidden; text-overflow: ellipsis; }
+.brand.long { font-size: 12.5px; letter-spacing: 0; gap: 7px; }
 .icon { display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); }
 .icon svg { width: 18px; height: 18px; fill: none; stroke: var(--ink-2); stroke-width: 1.7; stroke-linecap: round; }
 .mark { width: 16px; height: 16px; border-radius: 50%; flex: none; background: var(--aura);
@@ -254,8 +255,8 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
 </header>
 <main>
   <section class="hero">
-    <h1>Listens to French. Tells you what was meant.</h1>
-    <p class="sub">A test bench, not the finished app.</p>
+    <h1 id="heroTitle">Listens to French. Tells you what was meant.</h1>
+    <p class="sub" id="heroSub">A test bench, not the finished app.</p>
   </section>
 
   <div id="banner" role="alert"></div>
