@@ -1,0 +1,12 @@
+# Third-party recordings and anything derived from them stay out of git.
+# Re-create them with: python3 tools/fetch_testdata.py fetch
+testdata/raw/
+testdata/parsed/
+testdata/clips/
+
+# API keys and local settings
+.env
+.env.*
+
+__pycache__/
+.DS_Store
