@@ -62,4 +62,30 @@ function tokens(words, { speaker = '1', language = 'fr', start = 0, conf = 0.95,
 }
 
 // parseReply needs the Claude SDK import to resolve, so it is tested through the bundle in run.mjs.
+// --- glossary ---------------------------------------------------------------
+{
+  const { defaults, clean, upsert, restore, sonioxContext, listenerNotes } = await import('../src/glossary.js')
+  const base = { general: [{ key: 'setting', value: 'A meal' }], terms: ['boîte', 'relou', 'fric'] }
+  let list = defaults(base)
+  assert.equal(listenerNotes(list, 0), '', 'nothing is added to the instructions until the listener adds something')
+  list = upsert(list, { fr: ' Muriel ', en: '' })
+  list = upsert(list, { fr: 'Relou', en: 'annoying\n(really)' })
+  assert.deepEqual(list.map((e) => e.fr), ['Relou', 'Muriel', 'boîte', 'fric'], 'newest first, repeats replaced whatever the capitals')
+  assert.equal(list[0].en, 'annoying (really)')
+  assert.deepEqual(sonioxContext(base, list).terms, ['Relou', 'Muriel', 'boîte', 'fric'])
+  const notes = listenerNotes(list, 5)
+  assert.match(notes, /About 5 people/)
+  assert.match(notes, /  - Relou: annoying \(really\)\n  - Muriel\n$/)
+  assert.doesNotMatch(notes, /fric/)
+  // Editing a built-in entry to add a meaning keeps it built-in; renaming it does not.
+  const at = list.findIndex((e) => e.fr === 'fric')
+  const edited = upsert(list, { fr: 'fric', en: 'money' }, at)
+  assert.deepEqual(edited[0], { fr: 'fric', en: 'money', builtin: true })
+  assert.equal(edited.length, 4)
+  // Removing a built-in and restoring brings it back without touching the rest.
+  const without = list.filter((e) => e.fr !== 'boîte')
+  assert.deepEqual(restore(without, base).map((e) => e.fr), ['Relou', 'Muriel', 'fric', 'boîte'])
+  assert.equal(clean([{ fr: '' }, { fr: 'a' }, { fr: 'A' }, null]).length, 1)
+}
+
 console.log('unit checks passed')

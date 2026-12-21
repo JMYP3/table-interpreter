@@ -171,9 +171,18 @@ async function open({ width = 390, height = 844, soniox = {}, claude = {} } = {}
   await mockSoniox(page, record, soniox)
   await mockClaude(page, calls, claude)
   await page.goto(url)
+  // With no keys saved, the page opens on Settings.
+  await page.waitForSelector('#settings[open]')
   await page.fill('#sonioxKey', 'test-soniox-key')
   await page.fill('#claudeKey', 'sk-ant-test-key')
   return { context, page, problems, record, calls }
+}
+
+// Leave Settings and press Start.
+async function begin(page) {
+  await page.click('#closeSettings')
+  await page.waitForSelector('#settings', { state: 'hidden' })
+  await page.click('#go')
 }
 
 const interpreted = (page) => page.evaluate(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length)
@@ -183,8 +192,29 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 {
   const { context, page, problems, record, calls } = await open()
   assert.equal(await page.inputValue('#model'), 'claude-opus-5-5')
+  // Settings: say how many people there are, and add a name and a meaning to the glossary.
+  await page.selectOption('#people', '4')
+  assert.equal(await page.textContent('#glossCount'), '60')
+  await page.fill('#glossFr', 'Muriel')
+  await page.click('#glossAdd')
+  await page.fill('#glossFr', 'relou')
+  await page.fill('#glossEn', 'annoying')
+  await page.press('#glossEn', 'Enter')
+  assert.equal(await page.textContent('#glossCount'), '61', 'a repeated word replaces the built-in entry')
+  assert.equal(await page.locator('#glossList .chip.own').count(), 2)
+  await page.locator('#glossList .chip button.x').nth(5).click()
+  assert.equal(await page.textContent('#glossCount'), '60')
+  await page.click('#glossReset')
+  assert.equal(await page.textContent('#glossCount'), '61', 'the built-in entry comes back, the listener\'s own stay')
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-settings.png'), fullPage: false })
+  if (shots) {
+    await page.locator('#glossList').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: path.join(shots, 'phone-glossary.png') })
+  }
+  await page.click('#closeSettings')
   if (shots) await page.screenshot({ path: path.join(shots, 'phone-ready.png') })
-  await page.click('#go')
+  await page.click('#openSettings')
+  await begin(page)
   await page.waitForFunction(() => document.getElementById('status').textContent === 'listening', null, { timeout: 15000 })
   await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 14, null, { timeout: 90000 })
 
@@ -200,6 +230,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(c.enable_language_identification, true)
   assert.equal(c.enable_endpoint_detection, true)
   assert.ok(c.context.terms.includes('relou'))
+  assert.ok(c.context.terms.includes('Muriel'), 'glossary entries are sent to Soniox to listen out for')
   assert.equal(c.api_key, undefined, 'the key must not travel in the opening message')
 
   // What the page asked Claude for.
@@ -218,6 +249,9 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
     assert.deepEqual(body.output_config, { effort: 'low' })
     assert.equal(body.stream, true)
     assert.ok(body.system[0].text.startsWith('You are a simultaneous interpreter'))
+    assert.match(body.system[0].text, /About 4 people are speaking French/)
+    assert.match(body.system[0].text, /  - relou: annoying\n  - Muriel\n/, 'the listener\'s own entries reach the interpreter')
+    assert.doesNotMatch(body.system[0].text, /bagnole/, 'built-in words without a meaning are not sent to the interpreter')
     assert.equal(body.messages.length, 1)
     const blocks = body.messages[0].content
     assert.equal(blocks[0].text, 'CONVERSATION SO FAR\n')
@@ -238,19 +272,45 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 
   // While listening: the set-up is folded away, the newest line sits clear of
   // the controls, and a dot has appeared for each voice heard.
-  assert.equal(await page.evaluate(() => document.getElementById('setup').open), false)
-  assert.ok(await page.locator('#seats i').count() >= 2, 'a dot for each voice')
+  assert.equal(await page.evaluate(() => document.getElementById('settings').open), false)
+  assert.equal(await page.locator('#seats i').count(), 4, 'a dot for each person expected')
+  assert.ok(await page.locator('#seats i.heard').count() >= 2, 'filled in for each voice heard')
   await sleep(700)
   const clear = await page.evaluate(() => {
-    const last = document.querySelector('#turns .turn:last-child').getBoundingClientRect()
+    const last = [...document.querySelectorAll('#turns .turn.shown')].pop().getBoundingClientRect()
     const dock = document.querySelector('.dock').getBoundingClientRect()
     return { lastBottom: Math.round(last.bottom), dockTop: Math.round(dock.top) }
   })
   assert.ok(clear.lastBottom <= clear.dockTop + 40, `the newest line is not hidden behind the controls: ${JSON.stringify(clear)}`)
   if (shots) await page.screenshot({ path: path.join(shots, 'phone-following.png') })
 
+  // Reading view: only the English shows, skipped lines are out of the way,
+  // and far more lines fit than voices' worth of cards would.
+  assert.equal(await page.locator('#turns .turn.shown .fr').first().isVisible(), false)
+  assert.equal(await page.locator('#turns .turn.skipped').first().isVisible(), false)
+
+  // Scroll back to read: the page stays where it is and offers the way back.
+  await page.mouse.move(195, 400)
+  await page.mouse.wheel(0, -260)
+  await sleep(300)
+  const heldAt = await page.evaluate(() => window.scrollY)
+  await page.waitForSelector('#latest:not([hidden])', { timeout: 30000 })
+  assert.match(await page.textContent('#latest'), /^\u2193 \d+ new lines?$/)
+  await sleep(1200)
+  assert.equal(await page.evaluate(() => window.scrollY), heldAt, 'the page does not move while the reader is scrolled back')
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-reading-back.png') })
+  await page.click('#latest')
+  await page.waitForSelector('#latest', { state: 'hidden', timeout: 5000 })
+  await sleep(900)
+  assert.ok(await page.evaluate(() => {
+    const last = [...document.querySelectorAll('#turns .turn.shown')].pop().getBoundingClientRect()
+    return last.bottom <= document.querySelector('.dock').getBoundingClientRect().top + 48
+  }), 'the button returns to the newest line')
+
   // Flag a line and add a note.
-  await page.locator('.turn.speech .flag').first().click()
+  await page.locator('.turn.shown .en').first().click()
+  assert.equal(await page.locator('.turn.open .fr').first().isVisible(), true, 'tapping a line shows the French behind it')
+  await page.locator('.turn.open .flag').first().click()
   await page.locator('.turn.flagged .note').first().fill('should say something else')
   assert.equal(await page.textContent('#flagCount'), '1')
   const flags = await page.evaluate(() => JSON.parse(localStorage.getItem('ti.flags')))
@@ -286,7 +346,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   await page.selectOption('#model', 'claude-haiku-5-5')
   await page.selectOption('#source', 'file')
   await page.setInputFiles('#file', CLIP)
-  await page.click('#go')
+  await begin(page)
   await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 5, null, { timeout: 60000 })
   const { body, headers } = calls[0]
   assert.equal(body.model, 'claude-haiku-5-5')
@@ -304,7 +364,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 // --- 3. Claude rejects the key ---------------------------------------------
 {
   const { context, page } = await open({ claude: { fail: true } })
-  await page.click('#go')
+  await begin(page)
   await page.waitForFunction(() => document.getElementById('banner').textContent.includes('Claude did not accept the API key'), null, { timeout: 60000 })
   assert.ok(await page.locator('.turn.failed').count() >= 1)
   await page.click('#go')
@@ -316,7 +376,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 // --- 4. Soniox rejects the key ---------------------------------------------
 {
   const { context, page } = await open({ soniox: { reject: true } })
-  await page.click('#go')
+  await begin(page)
   await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped after an error', null, { timeout: 30000 })
   const banner = await page.textContent('#banner')
   console.log(`4. a rejected Soniox key: "${banner}"`)
@@ -329,7 +389,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 {
   const { context, page, calls } = await open({ claude: { refuseFallbacks: true } })
   await page.selectOption('#model', 'claude-sonnet-5-5')
-  await page.click('#go')
+  await begin(page)
   await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 4, null, { timeout: 60000 })
   assert.equal(calls[0].body.fallbacks, 'default')
   assert.deepEqual(calls[0].body.thinking, { type: 'between_tools' })

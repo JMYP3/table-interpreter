@@ -10,6 +10,7 @@ import prices from '../../costs/prices.json'
 import { PcmSource, SAMPLE_RATE } from './pcm-source.js'
 import { TurnBuilder } from './turns.js'
 import { Interpreter, MODELS } from './interpreter.js'
+import { defaults, clean, upsert, restore, sonioxContext, listenerNotes } from './glossary.js'
 
 const $ = (id) => document.getElementById(id)
 const SAMPLE_BASE = 'https://huggingface.co/datasets/BrunoHays/ESLO/resolve/main/audio/'
@@ -47,33 +48,164 @@ function setStatus(text, kind = '') {
   document.body.dataset.status = kind
 }
 
-// The dots around the button: one for each voice heard so far.
-const seats = new Map()
+// The dots around the button: an empty one for each person expected, filled in
+// as Soniox tells voices apart (more are added if it finds more).
+const seats = []
+function ensureSeats(count) {
+  while (seats.length < Math.min(count, 12)) {
+    const dot = document.createElement('i')
+    dot.style.setProperty('--c', `var(--s${seats.length % SPEAKER_COLOURS})`)
+    $('seats').append(dot)
+    seats.push(dot)
+  }
+  seats.forEach((dot, index) => dot.style.setProperty('--a', `${(360 / seats.length) * index}deg`))
+}
 function seatIndex(speaker) {
   const n = Number(speaker)
   return Number.isFinite(n) ? (((n - 1) % SPEAKER_COLOURS) + SPEAKER_COLOURS) % SPEAKER_COLOURS : 0
 }
 function showSpeaking(speaker) {
-  const index = speaker == null ? -1 : seatIndex(speaker)
-  if (index >= 0 && !seats.has(index)) {
-    const dot = document.createElement('i')
-    dot.style.setProperty('--c', `var(--s${index})`)
-    dot.style.setProperty('--a', `${index * (360 / SPEAKER_COLOURS)}deg`)
-    $('seats').append(dot)
-    seats.set(index, dot)
+  const n = Number(speaker)
+  const index = speaker != null && Number.isInteger(n) && n >= 1 ? Math.min(n, 12) - 1 : -1
+  if (index >= 0) {
+    ensureSeats(index + 1)
+    seats[index].classList.add('heard')
   }
-  for (const [key, dot] of seats) dot.classList.toggle('on', key === index)
+  seats.forEach((dot, at) => dot.classList.toggle('on', at === index))
 }
 function clearSeats() {
-  seats.clear()
+  seats.length = 0
   $('seats').textContent = ''
 }
 function setLevel(peak) {
   document.documentElement.style.setProperty('--level', Math.min(1, peak * 1.4).toFixed(2))
 }
+// Following the conversation. New lines scroll into view only while the reader
+// is at the newest line; once they scroll back to read, the page stays put and
+// a button offers the way back.
+let follow = true
+let unseen = 0
+let latestEl = null
+let autoUntil = 0
+function atLatest() {
+  if (!latestEl || !latestEl.isConnected) return true
+  return latestEl.getBoundingClientRect().bottom <= document.querySelector('.dock').getBoundingClientRect().top + 48
+}
+function showPill() {
+  const pill = $('latest')
+  pill.hidden = follow || unseen === 0
+  pill.textContent = `\u2193 ${unseen} new ${unseen === 1 ? 'line' : 'lines'}`
+}
+function setFollow(value) {
+  if (value === follow) return
+  follow = value
+  if (follow) unseen = 0
+  showPill()
+}
+function goToLatest() {
+  follow = true
+  unseen = 0
+  showPill()
+  if (latestEl && latestEl.isConnected) {
+    autoUntil = Date.now() + 900
+    latestEl.scrollIntoView({ block: 'end', behavior: 'smooth' })
+  }
+}
+function reveal(entry) {
+  const el = entry.el
+  if (!el || el.offsetParent === null) return   // not shown in this view
+  latestEl = el
+  if (follow) {
+    autoUntil = Date.now() + 900
+    el.scrollIntoView({ block: 'end', behavior: 'smooth' })
+  } else if (!entry.counted) {
+    entry.counted = true
+    unseen++
+    showPill()
+  }
+}
+// The first time a line has something to read.
+function nowReadable(entry) {
+  if (entry.readable || !session) return
+  entry.readable = true
+  const el = entry.el
+  el.classList.add('shown')
+  if (session.lastVoice === entry.turn.speaker) el.classList.add('cont')
+  session.lastVoice = entry.turn.speaker
+  session.fresh.push(el)
+  if (session.fresh.length > 2) session.fresh.shift().classList.add('dim')
+  reveal(entry)
+}
+
 function clock(seconds) {
   const whole = Math.floor(seconds)
   return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
+}
+
+function openSettings(focusId) {
+  const sheet = $('settings')
+  if (!sheet.open) sheet.showModal()
+  if (focusId) $(focusId).focus()
+}
+
+// --- glossary ---------------------------------------------------------------
+
+let glossaryEntries = (() => {
+  try {
+    const saved = JSON.parse(store.get('glossary', 'null'))
+    if (Array.isArray(saved)) return clean(saved)
+  } catch { /* fall through to the built-in list */ }
+  return defaults(glossary)
+})()
+let glossaryEditing = null
+function saveGlossary(entries) {
+  glossaryEntries = entries
+  glossaryEditing = null
+  store.set('glossary', JSON.stringify(entries))
+  $('glossFr').value = ''
+  $('glossEn').value = ''
+  $('glossAdd').textContent = 'Add'
+  renderGlossary()
+}
+function renderGlossary() {
+  $('glossCount').textContent = String(glossaryEntries.length)
+  const list = $('glossList')
+  list.textContent = ''
+  glossaryEntries.forEach((entry, index) => {
+    const chip = document.createElement('span')
+    chip.className = entry.en || !entry.builtin ? 'chip own' : 'chip'
+    const text = document.createElement('button')
+    text.type = 'button'
+    text.append(entry.fr)
+    if (entry.en) {
+      const meaning = document.createElement('em')
+      meaning.textContent = ` = ${entry.en}`
+      text.append(meaning)
+    }
+    text.addEventListener('click', () => {
+      glossaryEditing = index
+      $('glossFr').value = entry.fr
+      $('glossEn').value = entry.en
+      $('glossAdd').textContent = 'Save'
+      $('glossEn').focus()
+    })
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'x'
+    remove.textContent = '\u00d7'
+    remove.setAttribute('aria-label', `Remove ${entry.fr}`)
+    remove.addEventListener('click', () => saveGlossary(glossaryEntries.filter((_, at) => at !== index)))
+    chip.append(text, remove)
+    list.append(chip)
+  })
+}
+function addGlossaryEntry() {
+  const fr = $('glossFr').value.trim()
+  if (!fr) {
+    $('glossFr').focus()
+    return
+  }
+  saveGlossary(upsert(glossaryEntries, { fr, en: $('glossEn').value }, glossaryEditing))
 }
 
 function banner(message) {
@@ -149,6 +281,7 @@ function renderTurn(entry) {
   const el = document.createElement('div')
   el.className = `turn ${turn.kind}${turn.kind === 'speech' ? ' pending' : ''}`
   el.style.setProperty('--voice', `var(--s${seatIndex(turn.speaker)})`)
+  el.dataset.voice = String(turn.speaker).slice(0, 2)
 
   const head = document.createElement('div')
   head.className = 'head'
@@ -158,6 +291,7 @@ function renderTurn(entry) {
 
   const en = document.createElement('div')
   en.className = 'en'
+  en.tabIndex = 0
   en.textContent = turn.kind === 'filler' ? '(filler, not interpreted)' : turn.kind === 'own' ? '(English, not interpreted)' : '…'
 
   const fr = document.createElement('div')
@@ -198,7 +332,7 @@ function renderTurn(entry) {
         key: entry.key, at: new Date().toISOString(), french_heard: turn.text, french_sent: turn.marked,
         english_given: entry.english || '', state: entry.state, interpreter: session ? session.model : '', note: '',
       })
-      el.classList.add('flagged')
+      el.classList.add('flagged', 'open')
       flag.textContent = 'flagged (tap to undo)'
       note.focus()
     }
@@ -218,11 +352,9 @@ function renderTurn(entry) {
   entry.enEl = en
   entry.delayEl = delay
   const list = $('turns')
-  // Follow the conversation only if the reader is already at the newest line.
-  const following = list.getBoundingClientRect().bottom < window.innerHeight + 160
   list.append(el)
-  while (list.children.length > 300) list.firstChild.remove()
-  if (following) el.scrollIntoView({ block: 'end', behavior: 'smooth' })
+  if (follow) while (list.children.length > 400) list.firstChild.remove()
+  reveal(entry)
 }
 
 function updateStats() {
@@ -251,6 +383,7 @@ function onInterpreted(id, patch) {
   if (patch.state === 'failed') {
     el.classList.add('failed')
     entry.enEl.textContent = '(could not be interpreted)'
+    nowReadable(entry)
     return
   }
   if (patch.state === 'skipped') {
@@ -264,6 +397,7 @@ function onInterpreted(id, patch) {
       entry.arrived = true
       entry.enEl.classList.add('arrived')
     }
+    nowReadable(entry)
     if (entry.shownAt == null && entry.spokenAt != null) {
       entry.shownAt = Date.now()
       const delay = entry.shownAt - entry.spokenAt
@@ -280,15 +414,20 @@ async function start() {
   const sonioxKey = $('sonioxKey').value.trim()
   const claudeKey = $('claudeKey').value.trim()
   if (!sonioxKey || !claudeKey) {
-    banner('Enter both keys first.')
+    $('keysHint').textContent = 'Enter both keys, press Done, then Start.'
+    openSettings(sonioxKey ? 'claudeKey' : 'sonioxKey')
     return
   }
+  $('keysHint').textContent = ''
   const choice = $('source').value
   if (choice === 'file' && !$('file').files[0]) {
-    banner('Choose an audio file first.')
+    banner('Choose an audio file in Settings first.')
+    openSettings()
     return
   }
   banner('')
+  const people = Number($('people').value) || 0
+  store.set('people', $('people').value)
   store.set('sonioxKey', sonioxKey)
   store.set('claudeKey', claudeKey)
   store.set('model', $('model').value)
@@ -320,11 +459,16 @@ async function start() {
   $('turns').textContent = ''
   $('preview').textContent = ''
   clearSeats()
+  ensureSeats(people)
+  follow = true
+  unseen = 0
+  latestEl = null
+  showPill()
   const model = $('model').value
   const interpreter = new Interpreter({
     apiKey: claudeKey,
     model,
-    system: systemPrompt,
+    system: systemPrompt + listenerNotes(glossaryEntries, people),
     prices: prices.claude_usd_per_million_tokens,
     onTurn: onInterpreted,
     onUsage: (totals, call) => {
@@ -383,7 +527,7 @@ async function start() {
     enable_speaker_diarization: true,
     enable_language_identification: true,
     enable_endpoint_detection: true,
-    context: glossary,
+    context: sonioxContext(glossary, glossaryEntries),
     source,
     auto_reconnect: true,
   })
@@ -395,6 +539,8 @@ async function start() {
     ctx, source, builder, interpreter, recording,
     turns: new Map(),
     delays: [],
+    fresh: [],
+    lastVoice: null,
     restartMs: 0,
     timeBase() { return source.startedAt === null ? null : source.startedAt + this.restartMs },
     timer: setInterval(() => {
@@ -434,13 +580,14 @@ async function start() {
   recording.on('finished', () => log('soniox finished'))
 
   log(`start: source=${choice === 'mic' ? 'microphone' : choice} interpreter=${model} speak=${session.speak} `
+    + `people=${people || 'not given'} glossary=${glossaryEntries.length} `
+    + `(${glossaryEntries.filter((entry) => entry.en || !entry.builtin).length} of the listener's own) `
     + `audio=${ctx.sampleRate}Hz page=${location.protocol}`)
   setStatus('connecting', 'wait')
   $('go').textContent = 'Stop'
-  $('setup').open = false
   document.body.classList.add('running', 'started')
   window.scrollTo({ top: 0 })
-  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'speak']) $(id).disabled = true
+  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak']) $(id).disabled = true
   try {
     if (navigator.wakeLock) mine.wake = await navigator.wakeLock.request('screen')
   } catch { /* the screen may dim; listening carries on while the page is open */ }
@@ -484,7 +631,7 @@ async function stop(failed = false) {
   document.body.classList.remove('running', 'thinking')
   $('preview').textContent = ''
   $('go').textContent = 'Start'
-  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'speak']) $(id).disabled = false
+  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak']) $(id).disabled = false
   setStatus(failed ? 'stopped after an error' : 'stopped', failed ? 'bad' : '')
   if (session === current) session = { ...current, finished: true }
 }
@@ -545,6 +692,39 @@ function init() {
   $('sonioxKey').value = store.get('sonioxKey')
   $('claudeKey').value = store.get('claudeKey')
   $('speak').checked = store.get('speak') === '1'
+  $('people').value = store.get('people')
+  renderGlossary()
+  $('glossAdd').addEventListener('click', addGlossaryEntry)
+  for (const id of ['glossFr', 'glossEn']) {
+    $(id).addEventListener('keydown', (event) => { if (event.key === 'Enter') addGlossaryEntry() })
+  }
+  $('glossReset').addEventListener('click', () => saveGlossary(restore(glossaryEntries, glossary)))
+  $('openSettings').addEventListener('click', () => openSettings())
+  $('closeSettings').addEventListener('click', () => $('settings').close())
+  // Keep the keys as soon as they are typed, so closing the page loses nothing.
+  for (const id of ['sonioxKey', 'claudeKey']) {
+    $(id).addEventListener('change', () => store.set(id, $(id).value.trim()))
+  }
+  $('detail').checked = store.get('detail') === '1'
+  document.body.classList.toggle('detail', $('detail').checked)
+  $('detail').addEventListener('change', () => {
+    store.set('detail', $('detail').checked ? '1' : '')
+    document.body.classList.toggle('detail', $('detail').checked)
+  })
+  // Tap a line to see the French behind it and the "wrong?" link.
+  $('turns').addEventListener('click', (event) => {
+    const en = event.target.closest('.en')
+    if (en) en.parentElement.classList.toggle('open')
+  })
+  $('turns').addEventListener('keydown', (event) => {
+    if ((event.key === 'Enter' || event.key === ' ') && event.target.classList.contains('en')) {
+      event.preventDefault()
+      event.target.parentElement.classList.toggle('open')
+    }
+  })
+  window.addEventListener('scroll', () => { if (Date.now() >= autoUntil) setFollow(atLatest()) }, { passive: true })
+  for (const type of ['touchstart', 'wheel']) window.addEventListener(type, () => { autoUntil = 0 }, { passive: true })
+  $('latest').addEventListener('click', goToLatest)
   $('pricesDate').textContent = prices.as_of
   writeFlags(readFlags())
 
@@ -573,6 +753,7 @@ function init() {
     if (session && !session.finished) log(`page ${document.visibilityState}`, document.hidden ? 'warn' : 'info')
   })
   if (!window.isSecureContext) banner('This page must be opened over https for the microphone to work.')
+  if (!$('sonioxKey').value || !$('claudeKey').value) openSettings()
   log(`ready. ${navigator.userAgent}`)
 }
 

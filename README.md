@@ -160,20 +160,35 @@ test page uses that file as it is.
 
 `docs/index.html` is a single self-contained page for a phone or PC browser. It
 listens through the microphone, or plays a recording (one of the test meals,
-streamed from the public archive, or a file on the device), and shows:
+streamed from the public archive, or a file on the device), and shows what was
+meant in English, from the chosen Claude model.
 
-- the French as Soniox hears it, with unclear words underlined;
-- what was meant in English, from the chosen Claude model;
-- the delay from the end of the French to the English appearing;
-- the running cost, a projection for a three-hour evening, and how much of the
-  context was reused at the low price;
-- a "wrong?" link under every line, which saves the French heard, the English
-  given and an optional correction on the device, to be copied out afterwards.
+The conversation is shown as English only, grouped by voice, so that as much of
+it as possible stays on screen. Tapping a line shows the French as Soniox heard
+it (unclear words underlined), how long it took, and a "wrong?" link that saves
+the line and an optional correction on the device. Scrolling back to read stops
+the page following the conversation; a button then offers the way back to the
+newest line. A setting shows the French and the skipped lines under everything,
+for checking with a French speaker.
 
 The round button starts and stops it. Its glow follows the sound it is hearing,
-a streak circles it while Claude is working, and a dot appears around it for
-each voice Soniox has told apart, so it is easy to see how many people it
-thinks are speaking.
+a streak circles it while Claude is working, and the dots around it are the
+voices: an empty one for each person expected, filled in as Soniox tells voices
+apart. Beside it are the typical delay from the end of the French to the
+English appearing, and what a three-hour evening would cost at the rate so far.
+
+Settings (the button at the top right) holds:
+
+- the two API keys, the interpreter and what to listen to;
+- how many people are speaking French. The interpreter is told, and the dots
+  show it. Soniox has no setting for it, so it does not improve how well the
+  voices are separated;
+- the glossary: the built-in list of slang plus the listener's own words and
+  names, each with an optional meaning. Every entry is sent to Soniox to listen
+  out for. Only the listener's own entries, and any with a meaning, are given
+  to the interpreter, as notes to use when they fit. With nothing added, the
+  interpreter's instructions are exactly `prompts/interpreter.md`;
+- the flagged lines, the session's cost so far, and a technical log.
 
 The two API keys are typed into the page, stored only in that browser, and sent
 only to Soniox and Anthropic. The page loads no outside scripts, and its content
@@ -191,6 +206,8 @@ How it works, in `web/src/`:
   or language, at a sentence end, after a pause, or when Soniox signals the
   speaker has stopped. Fillers are shown but not sent on; English is assumed to
   be the wearer. Words Soniox was unsure of (confidence under 0.6) are marked.
+- `glossary.js` keeps the glossary and turns it into Soniox's list of words and
+  the interpreter's notes.
 - `interpreter.js` sends turns to Claude with the official SDK, one request at
   a time; turns that arrive meanwhile go together in the next request. Each
   request carries the conversation so far, which only grows at the end so that
