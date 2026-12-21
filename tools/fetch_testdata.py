@@ -35,7 +35,8 @@ HF = "https://huggingface.co/datasets/BrunoHays/ESLO/resolve/main"
 
 # ESLO2 "repas" module: meals recorded at home in Orléans from 2008 onwards.
 # Speaker codes ending MER/PER/FRE/SOE/FIL/FIE/FEM/BPER are the recorded
-# person's mother, father, brother, sister, son, daughter, wife, father-in-law.
+# person's mother, father, brother, sister, son, daughter, wife, and beau-pere
+# (which can mean stepfather or father-in-law).
 CATALOG = {
     "ESLO2_REPAS_1266": {
         "split": "train",
@@ -50,7 +51,7 @@ CATALOG = {
     "ESLO2_REPAS_1330": {
         "split": "train",
         "core": True,
-        "note": "Couple with a mother and a father-in-law, 90 min. Closest to the target setting.",
+        "note": "Couple with a mother and a beau-pere (stepfather or father-in-law), 90 min.",
     },
     "ESLO2_REPAS_1270": {
         "split": "train",

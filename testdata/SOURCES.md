@@ -24,7 +24,7 @@ Measured from the reference transcripts with `tools/fetch_testdata.py fetch`:
 |---|---|---|---|---|---|---|---|
 | ESLO2_REPAS_1266 | Parents and three siblings | 21 min | 173 | 24 | 1.5 s | 22% | 23% |
 | ESLO2_REPAS_1268 | Mother and four siblings | 22 min | 222 | 37 | 1.4 s | 26% | 33% |
-| ESLO2_REPAS_1330 | Couple, a mother, a father-in-law | 90 min | 164 | 30 | 1.3 s | 37% | 34% |
+| ESLO2_REPAS_1330 | Couple, a mother, a beau-père (stepfather or father-in-law) | 90 min | 164 | 30 | 1.3 s | 37% | 34% |
 
 Two more are in the catalogue as extras: ESLO2_REPAS_1270 (very fast, heavy
 overlap) and ESLO2_REPAS_1261 (five to six friends).

@@ -63,6 +63,19 @@ free Apple ID.
    with a free Apple ID (re-signed every 7 days). This gives the audio control
    the app needs. Still to be proven on the phone.
 
+## Where each part can be tested
+
+The cloud sessions used to build this cannot open the live streaming connection
+that real-time transcription needs, and cannot hold a Claude API key. So:
+
+- **In a cloud session:** batch transcription of the recordings (accuracy and
+  speaker separation), and translation wording, using the Claude models the
+  session already has.
+- **On the phone or PC:** everything live, in a test page that holds the keys
+  in the browser. Real speed and cost are measured there.
+
+The interpreter instructions being tuned are in `prompts/interpreter.md`.
+
 ## Test data
 
 ```
