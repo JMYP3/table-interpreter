@@ -1,0 +1,541 @@
+[
+ {
+  "id": 1,
+  "source": "user",
+  "fr": "Il a changé de boîte le mois dernier, il bosse dans l'informatique maintenant.",
+  "means": "He changed company last month; he works in IT now.",
+  "wrong": [
+   "box",
+   "boxes"
+  ]
+ },
+ {
+  "id": 2,
+  "source": "user",
+  "fr": "Sa boîte a fermé, ils ont viré tout le monde.",
+  "means": "His/her company shut down; they sacked everyone.",
+  "wrong": [
+   "box"
+  ]
+ },
+ {
+  "id": 3,
+  "source": "user",
+  "fr": "Elle a monté sa propre boîte il y a deux ans.",
+  "means": "She set up her own business two years ago.",
+  "wrong": [
+   "box"
+  ]
+ },
+ {
+  "id": 4,
+  "source": "user",
+  "fr": "C'est une petite boîte, ils sont une dizaine.",
+  "means": "It's a small firm, about ten people.",
+  "wrong": [
+   "box"
+  ]
+ },
+ {
+  "id": 5,
+  "source": "added",
+  "fr": "On est sortis en boîte samedi soir.",
+  "means": "We went clubbing on Saturday night.",
+  "wrong": [
+   "box",
+   "company",
+   "firm"
+  ]
+ },
+ {
+  "id": 6,
+  "source": "added",
+  "fr": "Tu peux me passer la boîte de chocolats ?",
+  "means": "Can you pass me the box of chocolates? (here box is right)",
+  "wrong": [
+   "company",
+   "firm",
+   "club"
+  ]
+ },
+ {
+  "id": 7,
+  "source": "added",
+  "fr": "J'ai rangé les photos dans une boîte au grenier.",
+  "means": "I put the photos away in a box in the attic. (here box is right)",
+  "wrong": [
+   "company",
+   "firm",
+   "club"
+  ]
+ },
+ {
+  "id": 8,
+  "source": "user",
+  "fr": "Tu me saoules avec tes questions.",
+  "means": "You're doing my head in with your questions.",
+  "wrong": [
+   "drunk",
+   "drink"
+  ]
+ },
+ {
+  "id": 9,
+  "source": "user",
+  "fr": "Ça me saoule de refaire toute la paperasse.",
+  "means": "It's a real pain having to redo all the paperwork.",
+  "wrong": [
+   "drunk",
+   "drink"
+  ]
+ },
+ {
+  "id": 10,
+  "source": "user",
+  "fr": "Il m'a saoulé toute la soirée avec ses histoires de voiture.",
+  "means": "He bored me to tears all evening with his car stories.",
+  "wrong": [
+   "drunk",
+   "drink"
+  ]
+ },
+ {
+  "id": 11,
+  "source": "user",
+  "fr": "Franchement, ça me saoule.",
+  "means": "Honestly, I'm fed up with it.",
+  "wrong": [
+   "drunk",
+   "drink"
+  ]
+ },
+ {
+  "id": 12,
+  "source": "added",
+  "fr": "Il était complètement saoul au mariage.",
+  "means": "He was completely drunk at the wedding. (here drunk is right)",
+  "wrong": [
+   "annoy",
+   "fed up",
+   "bored"
+  ]
+ },
+ {
+  "id": 13,
+  "source": "added",
+  "fr": "Arrête de le resservir, tu vas le saouler.",
+  "means": "Stop topping him up, you'll get him drunk. (here drunk is right)",
+  "wrong": [
+   "annoy",
+   "fed up",
+   "bored"
+  ]
+ },
+ {
+  "id": 14,
+  "source": "added",
+  "fr": "Le film était pas terrible.",
+  "means": "The film wasn't great.",
+  "wrong": [
+   "terrible",
+   "awful"
+  ]
+ },
+ {
+  "id": 15,
+  "source": "added",
+  "fr": "Tu m'étonnes !",
+  "means": "I bet! / No kidding!",
+  "wrong": [
+   "surprise",
+   "astonish",
+   "amaze"
+  ]
+ },
+ {
+  "id": 16,
+  "source": "added",
+  "fr": "N'importe quoi, il a jamais dit ça.",
+  "means": "Rubbish, he never said that.",
+  "wrong": [
+   "anything",
+   "whatever"
+  ]
+ },
+ {
+  "id": 17,
+  "source": "added",
+  "fr": "Laisse tomber, c'est pas grave.",
+  "means": "Forget it, it doesn't matter.",
+  "wrong": [
+   "drop",
+   "fall",
+   "serious",
+   "grave"
+  ]
+ },
+ {
+  "id": 18,
+  "source": "added",
+  "fr": "J'ai la flemme de cuisiner ce soir.",
+  "means": "I can't be bothered to cook tonight.",
+  "wrong": [
+   "phlegm",
+   "flame"
+  ]
+ },
+ {
+  "id": 19,
+  "source": "added",
+  "fr": "Il m'a posé un lapin hier.",
+  "means": "He stood me up yesterday.",
+  "wrong": [
+   "rabbit"
+  ]
+ },
+ {
+  "id": 20,
+  "source": "added",
+  "fr": "Elle a pété un câble quand elle a vu la facture.",
+  "means": "She lost it when she saw the bill.",
+  "wrong": [
+   "cable",
+   "wire"
+  ]
+ },
+ {
+  "id": 21,
+  "source": "added",
+  "fr": "C'est pas donné, leur resto.",
+  "means": "Their restaurant isn't cheap.",
+  "wrong": [
+   "given"
+  ]
+ },
+ {
+  "id": 22,
+  "source": "added",
+  "fr": "Je suis crevé, je vais me coucher.",
+  "means": "I'm shattered, I'm off to bed.",
+  "wrong": [
+   "burst",
+   "punctur",
+   "dead"
+  ]
+ },
+ {
+  "id": 23,
+  "source": "added",
+  "fr": "Il s'est planté à son examen.",
+  "means": "He messed up his exam.",
+  "wrong": [
+   "plant"
+  ]
+ },
+ {
+  "id": 24,
+  "source": "added",
+  "fr": "Ça caille ce matin.",
+  "means": "It's freezing this morning.",
+  "wrong": [
+   "quail",
+   "curdl"
+  ]
+ },
+ {
+  "id": 25,
+  "source": "added",
+  "fr": "Il pleut des cordes depuis ce matin.",
+  "means": "It's been pouring down since this morning.",
+  "wrong": [
+   "rope",
+   "cord"
+  ]
+ },
+ {
+  "id": 26,
+  "source": "added",
+  "fr": "J'ai le cafard en ce moment.",
+  "means": "I'm feeling down at the moment.",
+  "wrong": [
+   "cockroach"
+  ]
+ },
+ {
+  "id": 27,
+  "source": "added",
+  "fr": "On a dû se taper trois heures de bouchons.",
+  "means": "We had to sit through three hours of traffic jams.",
+  "wrong": [
+   "cork",
+   "tap",
+   "hit"
+  ]
+ },
+ {
+  "id": 28,
+  "source": "added",
+  "fr": "Sa bagnole est encore au garage.",
+  "means": "His/her car is in the garage again.",
+  "wrong": []
+ },
+ {
+  "id": 29,
+  "source": "added",
+  "fr": "C'est un truc de ouf, ce qu'il a fait.",
+  "means": "What he did is crazy/unbelievable.",
+  "wrong": []
+ },
+ {
+  "id": 30,
+  "source": "added",
+  "fr": "Ouais, grave !",
+  "means": "Yeah, totally!",
+  "wrong": [
+   "serious",
+   "grave"
+  ]
+ },
+ {
+  "id": 31,
+  "source": "added",
+  "fr": "Ça marche, on fait comme ça.",
+  "means": "OK, let's do that.",
+  "wrong": [
+   "walk",
+   "works"
+  ]
+ },
+ {
+  "id": 32,
+  "source": "added",
+  "fr": "Bon, je me casse, à demain.",
+  "means": "Right, I'm off, see you tomorrow.",
+  "wrong": [
+   "break"
+  ]
+ },
+ {
+  "id": 33,
+  "source": "added",
+  "fr": "C'est chiant, il faut tout recommencer.",
+  "means": "What a pain, we have to start all over again.",
+  "wrong": []
+ },
+ {
+  "id": 34,
+  "source": "added",
+  "fr": "J'en ai marre de ce temps.",
+  "means": "I'm fed up with this weather.",
+  "wrong": []
+ },
+ {
+  "id": 35,
+  "source": "added",
+  "fr": "Il est un peu lourd, ton cousin.",
+  "means": "Your cousin is a bit much / a bit tiresome.",
+  "wrong": [
+   "heavy"
+  ]
+ },
+ {
+  "id": 36,
+  "source": "added",
+  "fr": "Elle fait la tête depuis ce matin.",
+  "means": "She's been sulking since this morning.",
+  "wrong": [
+   "head"
+  ]
+ },
+ {
+  "id": 37,
+  "source": "added",
+  "fr": "Il a un poil dans la main, celui-là.",
+  "means": "He's bone idle, that one.",
+  "wrong": [
+   "hair",
+   "hand"
+  ]
+ },
+ {
+  "id": 38,
+  "source": "added",
+  "fr": "On a mangé sur le pouce.",
+  "means": "We grabbed a quick bite.",
+  "wrong": [
+   "thumb"
+  ]
+ },
+ {
+  "id": 39,
+  "source": "added",
+  "fr": "Ça coûte un bras.",
+  "means": "It costs an arm and a leg.",
+  "wrong": []
+ },
+ {
+  "id": 40,
+  "source": "added",
+  "fr": "Il a encore raconté des salades.",
+  "means": "He's been telling tall stories again.",
+  "wrong": [
+   "salad"
+  ]
+ },
+ {
+  "id": 41,
+  "source": "user",
+  "fr": "Il se la pète avec sa nouvelle voiture.",
+  "means": "He's showing off with his new car.",
+  "wrong": [
+   "fart",
+   "break",
+   "burst"
+  ]
+ },
+ {
+  "id": 42,
+  "source": "user",
+  "fr": "Ouais, je me la pète un peu, là.",
+  "means": "Yeah, I'm showing off a bit there.",
+  "wrong": [
+   "fart",
+   "break",
+   "burst"
+  ]
+ },
+ {
+  "id": 43,
+  "source": "user",
+  "fr": "Elle se la pète depuis qu'elle a eu sa promotion.",
+  "means": "She's been full of herself since she got her promotion.",
+  "wrong": [
+   "fart",
+   "break",
+   "burst"
+  ]
+ },
+ {
+  "id": 44,
+  "source": "added",
+  "fr": "Le chien a encore pété sous la table.",
+  "means": "The dog has farted under the table again. (here the literal meaning is right)",
+  "wrong": [
+   "show",
+   "full of"
+  ]
+ },
+ {
+  "id": 45,
+  "source": "added",
+  "fr": "Attention, ça va péter entre eux deux.",
+  "means": "Watch out, it's going to kick off between those two.",
+  "wrong": [
+   "fart"
+  ]
+ },
+ {
+  "id": 46,
+  "source": "user",
+  "fr": "Il est trop relou, ton pote.",
+  "means": "Your mate is so annoying.",
+  "wrong": [
+   "heavy"
+  ]
+ },
+ {
+  "id": 47,
+  "source": "user",
+  "fr": "C'est relou de devoir y retourner demain.",
+  "means": "It's a pain having to go back tomorrow.",
+  "wrong": [
+   "heavy"
+  ]
+ },
+ {
+  "id": 48,
+  "source": "user",
+  "fr": "T'es teubé ou quoi ?",
+  "means": "Are you stupid or what?",
+  "wrong": []
+ },
+ {
+  "id": 49,
+  "source": "user",
+  "fr": "Il est un peu teubé, son chien.",
+  "means": "His/her dog is a bit thick.",
+  "wrong": []
+ },
+ {
+  "id": 50,
+  "source": "added",
+  "fr": "Elle est vénère parce qu'il a oublié son anniversaire.",
+  "means": "She's furious because he forgot her birthday.",
+  "wrong": []
+ },
+ {
+  "id": 51,
+  "source": "added",
+  "fr": "C'est chelou, cette histoire.",
+  "means": "That's a weird/dodgy story.",
+  "wrong": []
+ },
+ {
+  "id": 52,
+  "source": "added",
+  "fr": "Sa meuf est super sympa.",
+  "means": "His girlfriend is really nice.",
+  "wrong": []
+ },
+ {
+  "id": 53,
+  "source": "added",
+  "fr": "On a fait une grosse teuf pour ses trente ans.",
+  "means": "We had a big party for his thirtieth.",
+  "wrong": []
+ },
+ {
+  "id": 54,
+  "source": "added",
+  "fr": "Cimer pour le repas !",
+  "means": "Thanks for the meal!",
+  "wrong": []
+ },
+ {
+  "id": 55,
+  "source": "added",
+  "fr": "Laisse béton.",
+  "means": "Forget it.",
+  "wrong": [
+   "concrete"
+  ]
+ },
+ {
+  "id": 56,
+  "source": "added",
+  "fr": "Il est zarbi, ce mec.",
+  "means": "That guy's weird.",
+  "wrong": []
+ },
+ {
+  "id": 57,
+  "source": "added",
+  "fr": "J'ai croisé son reuf hier.",
+  "means": "I ran into his brother yesterday.",
+  "wrong": []
+ },
+ {
+  "id": 58,
+  "source": "added",
+  "fr": "Les keufs l'ont arrêté sur l'autoroute.",
+  "means": "The police stopped him on the motorway.",
+  "wrong": []
+ },
+ {
+  "id": 59,
+  "source": "added",
+  "fr": "Il roulait à donf.",
+  "means": "He was going flat out.",
+  "wrong": []
+ }
+]

@@ -16,8 +16,19 @@ Agreed so far:
   English (idiom, slang, tone), using the recent conversation as context.
 - **Never invent:** speech that was not heard clearly is skipped or flagged,
   not guessed.
-- **Tell speakers apart:** a distinct voice per person. Remembering names
-  across visits is a nice-to-have for later.
+- **Tell speakers apart where possible:** a distinct voice per person when the
+  transcription can separate them. The first tests say it often cannot (see
+  "What the tests have shown"), so nothing may depend on the label being
+  right. Remembering names across visits is a nice-to-have for later.
+- **Ignore the television:** a TV or radio in the room must not be interpreted
+  as if it were someone at the table.
+- **Learn from mistakes:** one tap flags an interpretation as wrong and saves
+  the French that was heard and the English that was given. Flagged items are
+  reviewed afterwards and feed a personal glossary (family names, places,
+  slang the family uses) that both the transcription and the interpreter are
+  given.
+- **Affordable for occasional use:** three or four evenings a year, pay as you
+  go, with the running cost visible.
 - **Reply:** translate the wearer's English into French. Default output is
   aloud from the phone speaker, with an option to hear it in the ear instead.
   Triggered automatically (English speech is assumed to be the wearer) or by a
@@ -49,6 +60,62 @@ while the on-screen transcript stays fuller.
 Components are not chosen yet and will be picked by testing against the
 recordings. Current candidates: Soniox for transcription with speaker labels
 and Claude for translation. The voice provider is undecided.
+
+## What the tests have shown
+
+Batch transcription of three recorded meals with Soniox
+(`tools/transcribe_batch.py`), scored against the human transcripts:
+
+| Recording | People | Voices Soniox found | Speaker agreement | Word error rate |
+|---|---|---|---|---|
+| ESLO2_REPAS_1330, 5 minutes | 4 | 2 | 87% | 28% |
+| ESLO2_REPAS_1266, 21 minutes, TV on | 5 | 3 | 54% | 57% |
+| ESLO2_REPAS_1268, 22 minutes, fast talkers | 5 | 3 | 66% | 39% |
+
+- **The words are mostly right.** The error rates look worse than the text
+  reads: they count overlapping speech, word order between overlapping
+  speakers, and tidied grammar ("ce n'est pas" for a spoken "c'est pas") as
+  errors. Some real mishearings do change the meaning ("elle est en
+  plastique" heard as "elle est en place"), so the interpreter must be
+  cautious with words the transcription was unsure of.
+- **Speaker separation is not reliable.** Family members with similar voices
+  are merged. These are quiet single-microphone recordings from around 2008,
+  so a modern phone on the table may do better; that needs a real recording
+  to find out.
+- **A television is transcribed as a person.** In the second recording a news
+  bulletin was picked up word for word, about a quarter of everything heard.
+  The score for that recording is not meaningful because of it.
+
+These are batch results. Live transcription is tested on the phone or PC.
+
+Slang and idiom checks are in `testdata/slang/cases.json`: phrases seen going
+wrong in other apps (for example "boîte" for a company, "ça me saoule", "se
+la péter"), each with trap sentences where the literal meaning is the right
+one. Run them through the interpreter instructions and score the output with
+`python3 tools/check_slang.py <output.tsv>`.
+
+## Cost
+
+`python3 tools/costs.py report` prints what the tests have cost so far and a
+projection for one evening. Every test that uses a paid service adds a line to
+`costs/log.csv`; prices are in `costs/prices.json`. All of it is an estimate at
+list price. The real figures are the Usage page in the Soniox console and the
+billing page in the Claude Console.
+
+Projection for a three-hour evening, as of 21 December 2026 (not yet measured):
+
+| | Estimate |
+|---|---|
+| Transcription (Soniox, live) | about £0.30 |
+| Interpreting on Claude Opus 5.5 | about £7 (range £4 to £12) |
+| Interpreting on Claude Sonnet 5.5 | about £2 (range £2 to £4) |
+| Interpreting on Claude Haiku 5.5 | about £0.15 |
+| Voice in the ear (the phone's own voices) | free |
+
+The interpreting figures assume the app reuses the conversation context
+between calls (prompt caching). Without that the Opus figure would be about
+£39, so the test page must confirm from the reported usage that the reuse is
+working.
 
 ## Building without a Mac
 
@@ -88,3 +155,11 @@ python3 tools/fetch_testdata.py clip ESLO2_REPAS_1330 600 900
 speaker-labelled segments to `testdata/parsed/`. `clip` cuts a 16 kHz mono WAV
 plus its matching reference segments (needs ffmpeg). Nothing downloaded is
 committed. Licences and citations are in `testdata/SOURCES.md`.
+
+```
+python3 tools/transcribe_batch.py testdata/clips/ESLO2_REPAS_1330_600-900.wav
+```
+
+transcribes a clip with Soniox in batch mode and scores it against the
+reference. It needs a Soniox key in `SONIOX_API_KEY`, or a cloud session with
+the key saved for `api.soniox.com`.

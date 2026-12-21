@@ -1,0 +1,4 @@
+date_utc,what,service,model,quantity,unit,est_usd,basis,note
+2026-12-21,batch transcription of ESLO2_REPAS_1330_600-900,soniox,stt-async,300.0,audio seconds,0.00833,audio length at list price,
+2026-12-21,batch transcription of ESLO2_REPAS_1266_0-1260,soniox,stt-async,1260.0,audio seconds,0.035,audio length at list price,
+2026-12-21,batch transcription of ESLO2_REPAS_1268_0-1335,soniox,stt-async,1335.0,audio seconds,0.03708,audio length at list price,
