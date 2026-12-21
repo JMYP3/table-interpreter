@@ -170,6 +170,11 @@ streamed from the public archive, or a file on the device), and shows:
 - a "wrong?" link under every line, which saves the French heard, the English
   given and an optional correction on the device, to be copied out afterwards.
 
+The round button starts and stops it. Its glow follows the sound it is hearing,
+a streak circles it while Claude is working, and a dot appears around it for
+each voice Soniox has told apart, so it is easy to see how many people it
+thinks are speaking.
+
 The two API keys are typed into the page, stored only in that browser, and sent
 only to Soniox and Anthropic. The page loads no outside scripts, and its content
 security policy only lets it connect to those two services.

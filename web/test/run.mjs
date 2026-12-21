@@ -161,7 +161,7 @@ function mockClaude(page, calls, { fail = false, refuseFallbacks = false } = {})
 }
 
 async function open({ width = 390, height = 844, soniox = {}, claude = {} } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, permissions: ['microphone'] })
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1, permissions: ['microphone'] })
   const page = await context.newPage()
   const problems = []
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`) })
@@ -183,6 +183,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 {
   const { context, page, problems, record, calls } = await open()
   assert.equal(await page.inputValue('#model'), 'claude-opus-5-5')
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-ready.png') })
   await page.click('#go')
   await page.waitForFunction(() => document.getElementById('status').textContent === 'listening', null, { timeout: 15000 })
   await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 14, null, { timeout: 90000 })
@@ -235,6 +236,19 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
     previous = blocks
   }
 
+  // While listening: the set-up is folded away, the newest line sits clear of
+  // the controls, and a dot has appeared for each voice heard.
+  assert.equal(await page.evaluate(() => document.getElementById('setup').open), false)
+  assert.ok(await page.locator('#seats i').count() >= 2, 'a dot for each voice')
+  await sleep(700)
+  const clear = await page.evaluate(() => {
+    const last = document.querySelector('#turns .turn:last-child').getBoundingClientRect()
+    const dock = document.querySelector('.dock').getBoundingClientRect()
+    return { lastBottom: Math.round(last.bottom), dockTop: Math.round(dock.top) }
+  })
+  assert.ok(clear.lastBottom <= clear.dockTop + 40, `the newest line is not hidden behind the controls: ${JSON.stringify(clear)}`)
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-following.png') })
+
   // Flag a line and add a note.
   await page.locator('.turn.speech .flag').first().click()
   await page.locator('.turn.flagged .note').first().fill('should say something else')
@@ -252,6 +266,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   await page.click('#go')
   await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
   assert.equal(record.finished, true, 'the stream was ended cleanly')
+  assert.equal(await page.locator('.turn.pending').count(), 0, 'no line is left waiting after stopping')
   const log = await logText(page)
   assert.match(log, /SUMMARY/)
   assert.doesNotMatch(log, / error /)

@@ -14,7 +14,7 @@ import { Interpreter, MODELS } from './interpreter.js'
 const $ = (id) => document.getElementById(id)
 const SAMPLE_BASE = 'https://huggingface.co/datasets/BrunoHays/ESLO/resolve/main/audio/'
 const SONIOX_MODEL = 'stt-rt-v6'
-const SPEAKER_COLOURS = 6
+const SPEAKER_COLOURS = 8   // and seats around the button
 
 const store = {
   get(key, fallback = '') {
@@ -44,6 +44,36 @@ function setStatus(text, kind = '') {
   const el = $('status')
   el.textContent = text
   el.className = kind
+  document.body.dataset.status = kind
+}
+
+// The dots around the button: one for each voice heard so far.
+const seats = new Map()
+function seatIndex(speaker) {
+  const n = Number(speaker)
+  return Number.isFinite(n) ? (((n - 1) % SPEAKER_COLOURS) + SPEAKER_COLOURS) % SPEAKER_COLOURS : 0
+}
+function showSpeaking(speaker) {
+  const index = speaker == null ? -1 : seatIndex(speaker)
+  if (index >= 0 && !seats.has(index)) {
+    const dot = document.createElement('i')
+    dot.style.setProperty('--c', `var(--s${index})`)
+    dot.style.setProperty('--a', `${index * (360 / SPEAKER_COLOURS)}deg`)
+    $('seats').append(dot)
+    seats.set(index, dot)
+  }
+  for (const [key, dot] of seats) dot.classList.toggle('on', key === index)
+}
+function clearSeats() {
+  seats.clear()
+  $('seats').textContent = ''
+}
+function setLevel(peak) {
+  document.documentElement.style.setProperty('--level', Math.min(1, peak * 1.4).toFixed(2))
+}
+function clock(seconds) {
+  const whole = Math.floor(seconds)
+  return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
 }
 
 function banner(message) {
@@ -117,13 +147,13 @@ function sonioxMessage(error) {
 function renderTurn(entry) {
   const { turn } = entry
   const el = document.createElement('div')
-  el.className = `turn ${turn.kind}`
-  const colour = Number.isFinite(Number(turn.speaker)) ? (Number(turn.speaker) - 1 + SPEAKER_COLOURS) % SPEAKER_COLOURS : 0
-  el.style.borderLeftColor = `var(--s${colour})`
+  el.className = `turn ${turn.kind}${turn.kind === 'speech' ? ' pending' : ''}`
+  el.style.setProperty('--voice', `var(--s${seatIndex(turn.speaker)})`)
 
-  const who = document.createElement('div')
+  const head = document.createElement('div')
+  head.className = 'head'
+  const who = document.createElement('span')
   who.className = 'who'
-  who.style.color = `var(--s${colour})`
   who.textContent = turn.kind === 'own' ? `Voice ${turn.speaker} (English)` : `Voice ${turn.speaker}`
 
   const en = document.createElement('div')
@@ -140,14 +170,16 @@ function renderTurn(entry) {
     if (index < turn.words.length - 1) fr.append(' ')
   })
 
-  const meta = document.createElement('div')
-  meta.className = 'meta'
   const delay = document.createElement('span')
+  delay.className = 'delay'
+  head.append(who, delay)
+  const foot = document.createElement('div')
+  foot.className = 'foot'
   const flag = document.createElement('button')
   flag.type = 'button'
   flag.className = 'flag'
   flag.textContent = 'wrong?'
-  meta.append(delay, flag)
+  foot.append(flag)
 
   const note = document.createElement('input')
   note.type = 'text'
@@ -181,7 +213,7 @@ function renderTurn(entry) {
     }
   })
 
-  el.append(who, en, fr, meta, note)
+  el.append(head, en, fr, foot, note)
   entry.el = el
   entry.enEl = en
   entry.delayEl = delay
@@ -205,6 +237,8 @@ function updateStats() {
   $('statReuse').textContent = totals.calls >= 3 && seen > 0 ? `${Math.round((100 * totals.cacheRead) / seen)}%` : '-'
   const typical = median(session.delays)
   $('statDelay').textContent = typical === null ? '-' : `${(typical / 1000).toFixed(1)} s`
+  $('clock').textContent = clock(seconds)
+  document.body.classList.toggle('thinking', !session.finished && Boolean(session.interpreter.busy))
 }
 
 function onInterpreted(id, patch) {
@@ -213,6 +247,7 @@ function onInterpreted(id, patch) {
   Object.assign(entry, patch)
   const el = entry.el
   if (patch.state === 'sent') return
+  el.classList.remove('pending')
   if (patch.state === 'failed') {
     el.classList.add('failed')
     entry.enEl.textContent = '(could not be interpreted)'
@@ -225,6 +260,10 @@ function onInterpreted(id, patch) {
   }
   if (patch.english) {
     entry.enEl.textContent = patch.english
+    if (!entry.arrived) {
+      entry.arrived = true
+      entry.enEl.classList.add('arrived')
+    }
     if (entry.shownAt == null && entry.spokenAt != null) {
       entry.shownAt = Date.now()
       const delay = entry.shownAt - entry.spokenAt
@@ -280,6 +319,7 @@ async function start() {
 
   $('turns').textContent = ''
   $('preview').textContent = ''
+  clearSeats()
   const model = $('model').value
   const interpreter = new Interpreter({
     apiKey: claudeKey,
@@ -302,7 +342,7 @@ async function start() {
     kind: choice === 'mic' ? 'mic' : 'media',
     ctx,
     media,
-    onLevel: (peak) => { $('meter').firstElementChild.style.width = `${Math.min(100, Math.round(peak * 140))}%` },
+    onLevel: setLevel,
     onEnded: () => {
       log('the recording finished playing')
       stop()
@@ -321,13 +361,15 @@ async function start() {
       }
       current.turns.set(turn.id, entry)
       renderTurn(entry)
+      showSpeaking(turn.speaker)
       log(`turn ${turn.id} voice=${turn.speaker} lang=${turn.language || '?'} kind=${turn.kind} words=${turn.words.length} `
         + `closed-by=${turn.closedBy} heard-after=${entry.spokenAt ? entry.closedAt - entry.spokenAt : '-'}ms`)
       if (turn.kind === 'speech') interpreter.push(turn)
       else if (turn.kind === 'own') interpreter.aside(turn)
     },
-    onPreview: ({ current, preview }) => {
+    onPreview: ({ current, preview, speaker }) => {
       $('preview').textContent = [current, preview].filter(Boolean).join(' ')
+      if (speaker != null) showSpeaking(speaker)
     },
   })
 
@@ -395,6 +437,9 @@ async function start() {
     + `audio=${ctx.sampleRate}Hz page=${location.protocol}`)
   setStatus('connecting', 'wait')
   $('go').textContent = 'Stop'
+  $('setup').open = false
+  document.body.classList.add('running', 'started')
+  window.scrollTo({ top: 0 })
   for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'speak']) $(id).disabled = true
   try {
     if (navigator.wakeLock) mine.wake = await navigator.wakeLock.request('screen')
@@ -423,9 +468,20 @@ async function stop(failed = false) {
   while ((current.interpreter.busy || current.interpreter.queue.length) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
+  // Anything still waiting will not be answered now.
+  for (const entry of current.turns.values()) {
+    if (entry.el && entry.el.classList.contains('pending')) {
+      entry.el.classList.remove('pending')
+      entry.el.classList.add('skipped')
+      entry.enEl.textContent = '(stopped before this was interpreted)'
+    }
+  }
+  current.finished = true
   updateStats()
   summarise(current)
-  $('meter').firstElementChild.style.width = '0'
+  setLevel(0)
+  showSpeaking(null)
+  document.body.classList.remove('running', 'thinking')
   $('preview').textContent = ''
   $('go').textContent = 'Start'
   for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'speak']) $(id).disabled = false

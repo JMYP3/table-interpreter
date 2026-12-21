@@ -45,7 +45,11 @@ export class TurnBuilder {
         preview += token.text
       }
     }
-    this.onPreview({ current: this.current ? this.textOf(this.current) : '', preview: preview.trim() })
+    this.onPreview({
+      current: this.current ? this.textOf(this.current) : '',
+      preview: preview.trim(),
+      speaker: this.current ? this.current.speaker : null,
+    })
   }
 
   addFinal(token) {
