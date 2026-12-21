@@ -436,9 +436,14 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(await page.inputValue('#model'), 'claude-sonnet-5-5')
   const second = await page.locator('#mic option').nth(2).getAttribute('value')
   await page.selectOption('#mic', second)
+  await page.selectOption('#people', '1')   // a one-to-one conversation
   await begin(page)
   await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 4, null, { timeout: 60000 })
   assert.equal(calls[0].body.fallbacks, 'default')
+  assert.match(calls[0].body.system[0].text, /one-to-one conversation/)
+  assert.equal(await page.locator('#seats i').count(), 1, 'one dot for the one French speaker')
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#turns .turn.speech')].every((el) => el.dataset.voice === '1')),
+    'every French line is the same voice, whatever labels the listening software gave')
   assert.deepEqual(calls[0].body.thinking, { type: 'between_tools' })
   assert.equal(calls[1].body.fallbacks, undefined)
   assert.equal(calls.filter((call) => call.body.fallbacks !== undefined).length, 1, 'the setting is dropped for the rest of the session')

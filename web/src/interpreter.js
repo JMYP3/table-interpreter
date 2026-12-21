@@ -109,7 +109,7 @@ export class Interpreter {
 
   async run(batch, asides) {
     const lines = []
-    for (const turn of asides) lines.push(`(Said in English by S${turn.speaker}: ${turn.text})`)
+    for (const turn of asides) lines.push(`(Said in English by ${turn.speaker === 'you' ? 'the listener' : `S${turn.speaker}`}: ${turn.text})`)
     for (const turn of batch) lines.push(`${turn.id}|S${turn.speaker}: ${turn.marked}`)
 
     const content = [{ type: 'text', text: HEADER }]
@@ -204,7 +204,7 @@ export class Interpreter {
       if (!entry) this.onTurn(turn.id, { state: message.stop_reason === 'refusal' ? 'failed' : 'skipped', english: '', doneAt })
       answers.push(`${turn.id}|S${turn.speaker}: ${turn.marked}\n=> ${entry ? entry.text : 'SKIP'}`)
     }
-    for (const turn of asides) answers.unshift(`(Said in English by S${turn.speaker}: ${turn.text})`)
+    for (const turn of asides) answers.unshift(`(Said in English by ${turn.speaker === 'you' ? 'the listener' : `S${turn.speaker}`}: ${turn.text})`)
     this.remember(`\n${answers.join('\n')}`)
     this.account(message, { sentAt, firstTextAt, doneAt, turns: batch.length })
   }

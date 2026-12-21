@@ -190,7 +190,9 @@ Settings (the button at the top right) holds:
   of Le Gist, kept on the device;
 - how many people are speaking French. The interpreter is told, and the dots
   show it. Soniox has no setting for it, so it does not improve how well the
-  voices are separated;
+  voices are separated. With 1 (a one-to-one conversation) the voice labels
+  are ignored: every French line is the same person, English is the listener,
+  and short answers such as "ouais" are interpreted, not dropped as filler;
 - the glossary: the built-in list of slang plus the listener's own words and
   names, each with an optional meaning. Every entry is sent to Soniox to listen
   out for. Only the listener's own entries, and any with a meaning, are given

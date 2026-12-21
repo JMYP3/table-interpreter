@@ -11,7 +11,12 @@ const FILLERS = new Set([
   'ouai', 'mouais', 'bon', 'bof', 'pff', 'hop', 'oups',
 ])
 
+// In a one-to-one conversation only these are noise; "ouais" or "bon" may be an
+// answer to the listener.
+const HESITATIONS = new Set(['euh', 'heu', 'hm', 'hmm', 'hum', 'mh', 'mm', 'mmh', 'pff'])
+
 export const DEFAULTS = {
+  oneVoice: false,      // one French speaker and the listener: ignore the voice labels
   lowConfidence: 0.6,   // words below this are marked as not clearly heard
   sentenceMinWords: 4,  // a sentence end closes the turn once it has this many words
   maxWords: 40,         // a turn this long is closed at the next word
@@ -53,9 +58,13 @@ export class TurnBuilder {
   }
 
   addFinal(token) {
-    const speaker = token.speaker == null ? '?' : String(token.speaker)
     const language = token.language || ''
     let turn = this.current
+    // One-to-one: the voice is decided by the language, not by Soniox's labels,
+    // which sometimes split one person in two.
+    const speaker = this.o.oneVoice
+      ? (language ? (language === 'en' ? 'you' : '1') : (turn ? turn.speaker : '1'))
+      : (token.speaker == null ? '?' : String(token.speaker))
     // A new voice always starts a new word, even if the piece has no leading space.
     const startsWord = /^\s/.test(token.text) || !turn || turn.words.length === 0 || speaker !== turn.speaker
 
@@ -131,7 +140,8 @@ export class TurnBuilder {
       closedBy: reason,
       // 'filler' turns are shown but not sent for interpreting. English is
       // assumed to be the wearer speaking.
-      kind: turn.language === 'en' ? 'own' : bare.every((w) => FILLERS.has(w)) ? 'filler' : 'speech',
+      kind: turn.language === 'en' ? 'own'
+        : bare.every((w) => (this.o.oneVoice ? HESITATIONS : FILLERS).has(w)) ? 'filler' : 'speech',
     }
     this.onTurn(out)
   }

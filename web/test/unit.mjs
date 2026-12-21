@@ -62,6 +62,31 @@ function tokens(words, { speaker = '1', language = 'fr', start = 0, conf = 0.95,
 }
 
 // parseReply needs the Claude SDK import to resolve, so it is tested through the bundle in run.mjs.
+// --- one-to-one -------------------------------------------------------------
+{
+  // The voice labels are ignored: one French sentence split across two labels stays whole.
+  const turns = []
+  const b = new TurnBuilder({ onTurn: (t) => turns.push(t), options: { oneVoice: true } })
+  b.addResult({ tokens: [
+    ...tokens(['Il', 'a', 'changé']),
+    ...tokens(['de', 'boîte.'], { speaker: '2', start: 900 }),
+    ...tokens(['Which', 'company?'], { speaker: '3', language: 'en', start: 2000 }),
+    ...tokens(['Ouais.'], { speaker: '2', start: 3200 }),
+  ] })
+  b.endpoint()
+  assert.deepEqual(turns.map((t) => [t.speaker, t.kind, t.text]), [
+    ['1', 'speech', 'Il a changé de boîte.'],
+    ['you', 'own', 'Which company?'],
+    ['1', 'speech', 'Ouais.'],
+  ])
+  // Around a table, the same "Ouais." is left out as filler, and the labels are kept.
+  const table = []
+  const c = new TurnBuilder({ onTurn: (t) => table.push(t) })
+  c.addResult({ tokens: [...tokens(['Il', 'a', 'changé']), ...tokens(['Ouais.'], { speaker: '2', start: 900 })] })
+  c.endpoint()
+  assert.deepEqual(table.map((t) => [t.speaker, t.kind]), [['1', 'speech'], ['2', 'filler']])
+}
+
 // --- glossary ---------------------------------------------------------------
 {
   const { defaults, clean, upsert, restore, sonioxContext, listenerNotes } = await import('../src/glossary.js')
@@ -75,6 +100,8 @@ function tokens(words, { speaker = '1', language = 'fr', start = 0, conf = 0.95,
   assert.deepEqual(sonioxContext(base, list).terms, ['Relou', 'Muriel', 'boîte', 'fric'])
   const notes = listenerNotes(list, 5)
   assert.match(notes, /About 5 people/)
+  assert.match(listenerNotes(defaults(base), 1), /one-to-one conversation/)
+  assert.doesNotMatch(listenerNotes(defaults(base), 1), /About 1 people/)
   assert.match(notes, /  - Relou: annoying \(really\)\n  - Muriel\n$/)
   assert.doesNotMatch(notes, /fric/)
   // Editing a built-in entry to add a meaning keeps it built-in; renaming it does not.

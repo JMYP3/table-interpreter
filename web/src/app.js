@@ -338,7 +338,8 @@ function renderTurn(entry) {
   head.className = 'head'
   const who = document.createElement('span')
   who.className = 'who'
-  who.textContent = turn.kind === 'own' ? `Voice ${turn.speaker} (English)` : `Voice ${turn.speaker}`
+  who.textContent = turn.speaker === 'you' ? 'You (English)'
+    : turn.kind === 'own' ? `Voice ${turn.speaker} (English)` : `Voice ${turn.speaker}`
 
   const en = document.createElement('div')
   en.className = 'en'
@@ -550,6 +551,7 @@ async function start() {
     },
   })
   const builder = new TurnBuilder({
+    options: { oneVoice: people === 1 },
     onTurn: (turn) => {
       const current = session
       if (!current) return

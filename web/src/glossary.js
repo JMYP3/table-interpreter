@@ -49,7 +49,9 @@ export function sonioxContext(base, list) {
 // nothing to say, so the instructions stay exactly as tested.
 export function listenerNotes(list, people) {
   const lines = []
-  if (people) {
+  if (people === 1) {
+    lines.push('- This is a one-to-one conversation: one person is speaking French with the listener, who speaks English. Every French turn is that person. Short answers such as yes or no are answers to the listener, so pass them on.')
+  } else if (people) {
     lines.push(`- About ${people} people are speaking French at this table. The voice labels may merge two people into one, or split one person in two.`)
   }
   const own = list.filter((entry) => entry.en || !entry.builtin).slice(0, 120)
