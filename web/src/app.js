@@ -9,7 +9,7 @@ import glossary from '../../glossary/transcription_context.json'
 import prices from '../../costs/prices.json'
 import { PcmSource, SAMPLE_RATE } from './pcm-source.js'
 import { TurnBuilder } from './turns.js'
-import { Interpreter, MODELS } from './interpreter.js'
+import { Interpreter, MODELS, PROVIDERS } from './interpreter.js'
 import { defaults, clean, upsert, restore, sonioxContext, listenerNotes, parseNames } from './glossary.js'
 
 const $ = (id) => document.getElementById(id)
@@ -17,8 +17,9 @@ const SAMPLE_BASE = 'https://huggingface.co/datasets/BrunoHays/ESLO/resolve/main
 const SONIOX_MODEL = 'stt-rt-v6'
 const DEFAULT_MODEL = 'claude-sonnet-5-5'
 const SPEAKER_COLOURS = 8   // and seats around the button
+const KEY_FIELDS = ['sonioxKey', 'claudeKey', 'openaiKey']
 // Settings that are read once, when Start is pressed.
-const LOCKED_WHILE_LISTENING = ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'names', 'voiceFirst', 'speak', 'noise', 'mic']
+const LOCKED_WHILE_LISTENING = ['sonioxKey', 'claudeKey', 'openaiKey', 'model', 'source', 'file', 'people', 'names', 'voiceFirst', 'speak', 'noise', 'mic']
 
 const store = {
   get(key, fallback = '') {
@@ -562,10 +563,11 @@ function onInterpreted(id, patch) {
 
 async function start() {
   const sonioxKey = $('sonioxKey').value.trim()
-  const claudeKey = $('claudeKey').value.trim()
-  if (!sonioxKey || !claudeKey) {
-    $('keysHint').textContent = 'Enter both keys, press Done, then Start.'
-    openSettings(sonioxKey ? 'claudeKey' : 'sonioxKey')
+  const provider = PROVIDERS[MODELS[$('model').value].provider]
+  const interpreterKey = $(provider.keyId).value.trim()
+  if (!sonioxKey || !interpreterKey) {
+    $('keysHint').textContent = `Enter the Soniox key and the ${provider.name} key, press Done, then Start.`
+    openSettings(sonioxKey ? provider.keyId : 'sonioxKey')
     return
   }
   $('keysHint').textContent = ''
@@ -582,7 +584,7 @@ async function start() {
   const voiceFirst = $('voiceFirst').checked && people !== 1
   store.set('people', $('people').value)
   store.set('sonioxKey', sonioxKey)
-  store.set('claudeKey', claudeKey)
+  store.set(provider.keyId, interpreterKey)
   store.set('model', $('model').value)
   store.set('speak', $('speak').checked ? '1' : '')
 
@@ -620,15 +622,15 @@ async function start() {
   showPill()
   const model = $('model').value
   const interpreter = new Interpreter({
-    apiKey: claudeKey,
+    apiKey: interpreterKey,
     model,
     system: systemPrompt + listenerNotes(glossaryEntries, people, names),
-    prices: prices.claude_usd_per_million_tokens,
+    prices: { ...prices.claude_usd_per_million_tokens, ...prices.openai_usd_per_million_tokens },
     onTurn: onInterpreted,
     onUsage: (totals, call) => {
-      log(`claude ${call.model} turns=${call.turns} first-text=${call.firstTextAt ? call.firstTextAt - call.sentAt : '-'}ms `
-        + `total=${call.doneAt - call.sentAt}ms in=${call.input} out=${call.output} cache-read=${call.read} `
-        + `cache-write=${call.write} $${call.usd.toFixed(5)} stop=${call.stop}`)
+      log(`${call.provider} ${call.model} turns=${call.turns} first-text=${call.firstTextAt ? call.firstTextAt - call.sentAt : '-'}ms `
+        + `total=${call.doneAt - call.sentAt}ms in=${call.input} out=${call.output}${call.reasoning == null ? '' : ` (reasoning ${call.reasoning})`} `
+        + `cache-read=${call.read} cache-write=${call.write} $${call.usd.toFixed(5)} stop=${call.stop}`)
       updateStats()
     },
     onLog: (message, level) => {
@@ -844,10 +846,10 @@ function summarise(current) {
       : `  voices told apart: ${current.voices.size} (${current.people ? `${current.people} people expected` : 'number of people not given'}), `
         + `hidden: ${current.hidden.size ? [...current.hidden].join(' ') : 'none'}, voice-labels-first ${current.voiceFirst ? 'on' : 'off'}`,
     `  delay from end of French to English appearing: typical ${at(0.5)}, slowest tenth ${at(0.9)} (${sorted.length} turns)`,
-    `  claude: ${totals.calls} requests, input ${totals.input}, output ${totals.output}, cache read ${totals.cacheRead}, `
+    `  ${MODELS[current.model].provider}: ${totals.calls} requests, input ${totals.input}, output ${totals.output}, cache read ${totals.cacheRead}, `
       + `cache write ${totals.cacheWrite}, context rebuilt ${totals.rebuilds} times, `
       + `reuse ${seen ? Math.round((100 * totals.cacheRead) / seen) : 0}%`,
-    `  estimated cost: soniox $${sonioxUsd.toFixed(4)} + claude $${totals.usd.toFixed(4)} = $${(sonioxUsd + totals.usd).toFixed(4)}`
+    `  estimated cost: soniox $${sonioxUsd.toFixed(4)} + ${MODELS[current.model].provider} $${totals.usd.toFixed(4)} = $${(sonioxUsd + totals.usd).toFixed(4)}`
       + (seconds >= 60 ? `; per hour $${(((sonioxUsd + totals.usd) / seconds) * 3600).toFixed(2)}` : ''),
   ].join('\n'))
 }
@@ -872,19 +874,24 @@ async function copyText(text, button) {
 }
 
 function init() {
-  for (const [id, config] of Object.entries(MODELS)) {
-    const option = document.createElement('option')
-    option.value = id
-    option.textContent = config.label
-    $('model').append(option)
+  for (const [providerId, provider] of Object.entries(PROVIDERS)) {
+    const group = document.createElement('optgroup')
+    group.label = provider.group
+    for (const [id, config] of Object.entries(MODELS)) {
+      if (config.provider !== providerId) continue
+      const option = document.createElement('option')
+      option.value = id
+      option.textContent = config.label
+      group.append(option)
+    }
+    $('model').append(group)
   }
   if (store.get('defaults') !== '2') {
     store.set('model', DEFAULT_MODEL)   // the default changed from Opus; applied once, then the choice is kept
     store.set('defaults', '2')
   }
   $('model').value = MODELS[store.get('model')] ? store.get('model') : DEFAULT_MODEL
-  $('sonioxKey').value = store.get('sonioxKey')
-  $('claudeKey').value = store.get('claudeKey')
+  for (const id of KEY_FIELDS) $(id).value = store.get(id)
   $('speak').checked = store.get('speak') === '1'
   $('people').value = store.get('people')
   $('names').value = store.get('names')
@@ -924,7 +931,7 @@ function init() {
   $('openSettings').addEventListener('click', () => openSettings())
   $('closeSettings').addEventListener('click', () => $('settings').close())
   // Keep the keys as soon as they are typed, so closing the page loses nothing.
-  for (const id of ['sonioxKey', 'claudeKey']) {
+  for (const id of KEY_FIELDS) {
     $(id).addEventListener('change', () => store.set(id, $(id).value.trim()))
   }
   $('detail').checked = store.get('detail') === '1'
@@ -960,10 +967,10 @@ function init() {
     })
   })
   $('forget').addEventListener('click', () => {
-    store.remove('sonioxKey')
-    store.remove('claudeKey')
-    $('sonioxKey').value = ''
-    $('claudeKey').value = ''
+    for (const id of KEY_FIELDS) {
+      store.remove(id)
+      $(id).value = ''
+    }
   })
   $('copyFlags').addEventListener('click', (event) => copyText(JSON.stringify(readFlags(), null, 1), event.currentTarget))
   $('clearFlags').addEventListener('click', () => {
@@ -975,7 +982,7 @@ function init() {
     if (session && !session.finished) log(`page ${document.visibilityState}`, document.hidden ? 'warn' : 'info')
   })
   if (!window.isSecureContext) banner('This page must be opened over https for the microphone to work.')
-  if (!$('sonioxKey').value || !$('claudeKey').value) openSettings()
+  if (!$('sonioxKey').value || !$(PROVIDERS[MODELS[$('model').value].provider].keyId).value) openSettings()
   log(`ready. ${navigator.userAgent}`)
 }
 

@@ -161,7 +161,8 @@ test page uses that file as it is.
 `docs/index.html` is a single self-contained page for a phone or PC browser. It
 listens through the microphone, or plays a recording (one of the test meals,
 streamed from the public archive, or a file on the device), and shows what was
-meant in English, from the chosen Claude model.
+meant in English, from the chosen interpreter: a Claude model, or one of
+OpenAI's GPT-6 models (Astra, Sol, Luna) for comparison.
 
 The conversation is shown as English only, grouped by voice, so that as much of
 it as possible stays on screen. Tapping a line shows the French as Soniox heard
@@ -179,8 +180,8 @@ English appearing, and what a three-hour evening would cost at the rate so far.
 
 Settings (the button at the top right) holds:
 
-- the two API keys, the interpreter (Sonnet 5.5 unless changed) and what to
-  listen to;
+- the API keys (Soniox, and Claude or OpenAI depending on the interpreter
+  chosen), the interpreter (Sonnet 5.5 unless changed) and what to listen to;
 - sound: which microphone to use and which one is in use, a sensitivity
   control (a boost with a limiter, so quiet voices are lifted without loud
   ones clipping; it lifts background noise equally), the device's own noise
@@ -217,9 +218,19 @@ Settings (the button at the top right) holds:
   interpreter's instructions are exactly `prompts/interpreter.md`;
 - the flagged lines, the session's cost so far, and a technical log.
 
-The two API keys are typed into the page, stored only in that browser, and sent
-only to Soniox and Anthropic. The page loads no outside scripts, and its content
-security policy only lets it connect to those two services.
+The API keys are typed into the page, stored only in that browser, and each is
+sent only to its own service: Soniox, Anthropic or OpenAI. The conversation
+goes to Soniox and to whichever interpreter is chosen, and to nobody else. The
+page loads no outside scripts, and its content security policy only lets it
+connect to those three services.
+
+The GPT interpreters have been checked only against a stand-in built from
+OpenAI's published SDK, not against OpenAI's real service: that needs an OpenAI
+API key on the phone. They are asked for the least reasoning they allow (a
+level a model refuses is not asked for again), because reasoning before each
+answer is what makes a large model slow here; Astra is reported not to allow
+none. Their costs are worked out from prices reported by third parties
+(`costs/prices.json`), not from OpenAI's own list.
 
 It is a test bench. It does not yet translate English replies into French, and
 in Safari on an iPhone the browser decides which microphone and speaker are
@@ -235,10 +246,10 @@ How it works, in `web/src/`:
   be the wearer. Words Soniox was unsure of (confidence under 0.6) are marked.
 - `glossary.js` keeps the glossary and turns it into Soniox's list of words and
   the interpreter's notes.
-- `interpreter.js` sends turns to Claude with the official SDK, one request at
-  a time; turns that arrive meanwhile go together in the next request. Each
-  request carries the conversation so far, which only grows at the end so that
-  it is reused at the cache-read price.
+- `interpreter.js` sends turns to Claude or to OpenAI with that company's
+  official SDK, one request at a time; turns that arrive meanwhile go together
+  in the next request. Each request carries the conversation so far, which only
+  grows at the end so that it is reused at the cache-read price.
 
 To change and rebuild it:
 

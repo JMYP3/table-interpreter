@@ -1,7 +1,7 @@
 // End-to-end check of docs/index.html in a real browser, with stand-ins for
-// Soniox and Claude. The stand-in for Soniox replays a saved transcription of
-// a test clip in step with the audio it receives; the stand-in for Claude
-// checks every request and answers in the expected format.
+// Soniox, Claude and OpenAI. The stand-in for Soniox replays a saved
+// transcription of a test clip in step with the audio it receives; the
+// stand-ins for Claude and OpenAI answer every request in the expected format.
 //
 // This shows the page's own logic works. It does not show that the real
 // services accept what the page sends; that is checked on a real device.
@@ -160,7 +160,57 @@ function mockClaude(page, calls, { fail = false, refuseFallbacks = false } = {})
   })
 }
 
-async function open({ width = 390, height = 844, soniox = {}, claude = {} } = {}) {
+// OpenAI's chat endpoint, as its SDK describes it. Like the real Astra is
+// reported to, the stand-in refuses to answer an Astra model without reasoning.
+function mockOpenAI(page, calls) {
+  let seen = ''
+  return page.route('https://api.openai.com/**', async (route) => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    const body = JSON.parse(request.postData())
+    calls.push({ url: request.url(), headers: request.headers(), body })
+    if (/astra/.test(body.model) && ['none', 'minimal'].includes(body.reasoning_effort)) {
+      return route.fulfill({
+        status: 400, headers: { ...CORS, 'content-type': 'application/json' },
+        body: JSON.stringify({ error: {
+          message: `Unsupported value: 'reasoning_effort' does not support '${body.reasoning_effort}' with this model.`,
+          type: 'invalid_request_error', param: 'reasoning_effort', code: 'unsupported_value',
+        } }),
+      })
+    }
+    const prompt = body.messages.map((m) => m.content).join('\n')
+    const tokens = (text) => Math.round(text.length / 3.5)
+    // What was read last time is reused when the new request starts the same way.
+    let shared = 0
+    while (shared < seen.length && shared < prompt.length && seen[shared] === prompt[shared]) shared++
+    const read = tokens(prompt.slice(0, shared)) >= 1024 ? tokens(prompt.slice(0, shared)) : 0
+    seen = prompt
+
+    const fresh = body.messages[1].content.split('\nNEW TURNS\n')[1] || ''
+    const lines = [...fresh.matchAll(/^(\d+)\|S\S+: (.*)$/gm)].map((m) => {
+      const id = Number(m[1])
+      return id % 6 === 0 ? `${id}|SKIP` : `${id}|EN ${m[2].split(' ').slice(0, 7).join(' ')}`
+    })
+    const text = lines.join('\n')
+    const base = { id: `chatcmpl-${calls.length}`, object: 'chat.completion.chunk', created: 1766300000, model: `${body.model}-2026-11-20` }
+    const chunks = [{ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }]
+    for (let i = 0; i < text.length; i += 9) {
+      chunks.push({ ...base, choices: [{ index: 0, delta: { content: text.slice(i, i + 9) }, finish_reason: null }] })
+    }
+    chunks.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+    chunks.push({ ...base, choices: [], usage: {
+      prompt_tokens: tokens(prompt), completion_tokens: tokens(text) + 64, total_tokens: tokens(prompt) + tokens(text) + 64,
+      prompt_tokens_details: { cached_tokens: read }, completion_tokens_details: { reasoning_tokens: 64 },
+    } })
+    await sleep(450)
+    return route.fulfill({
+      status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' },
+      body: `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('')}data: [DONE]\n\n`,
+    })
+  })
+}
+
+async function open({ width = 390, height = 844, soniox = {}, claude = {}, keys = ['claude'] } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1, permissions: ['microphone'] })
   const page = await context.newPage()
   const problems = []
@@ -168,14 +218,17 @@ async function open({ width = 390, height = 844, soniox = {}, claude = {} } = {}
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
   const record = {}
   const calls = []
+  const openai = []
   await mockSoniox(page, record, soniox)
   await mockClaude(page, calls, claude)
+  await mockOpenAI(page, openai)
   await page.goto(url)
   // With no keys saved, the page opens on Settings.
   await page.waitForSelector('#settings[open]')
   await page.fill('#sonioxKey', 'test-soniox-key')
-  await page.fill('#claudeKey', 'sk-ant-test-key')
-  return { context, page, problems, record, calls }
+  if (keys.includes('claude')) await page.fill('#claudeKey', 'sk-ant-test-key')
+  if (keys.includes('openai')) await page.fill('#openaiKey', 'sk-openai-test-key')
+  return { context, page, problems, record, calls, openai }
 }
 
 // Leave Settings and press Start.
@@ -542,6 +595,66 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'no sideways scrolling on a phone')
   assert.deepEqual(problems, [])
   console.log(`6. voice labels first, and voice ${voice} hidden and brought back: ${await interpreted(page)} turns interpreted`)
+  await context.close()
+}
+
+// --- 7. a GPT interpreter, with only the OpenAI key --------------------------
+{
+  const { context, page, problems, calls, openai } = await open({ keys: [] })
+  assert.deepEqual(await page.locator('#model optgroup').evaluateAll((groups) => groups.map((g) => [g.label, g.children.length])),
+    [['Claude (Anthropic)', 3], ['GPT (OpenAI)', 3]])
+  await page.selectOption('#model', 'gpt-6.3-astra')
+  // Without the key for the chosen interpreter, Start says which one is missing.
+  await begin(page)
+  await page.waitForSelector('#settings[open]')
+  assert.equal(await page.textContent('#keysHint'), 'Enter the Soniox key and the OpenAI key, press Done, then Start.')
+  await page.fill('#openaiKey', 'sk-openai-test-key')
+  await begin(page)
+  await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 6, null, { timeout: 90000 })
+  assert.equal(calls.length, 0, 'nothing is sent to Claude when a GPT interpreter is chosen')
+  // OpenAI only reuses a prompt once it is long enough (1,024 tokens in the
+  // stand-in, as OpenAI documents), so keep listening until that has happened.
+  await page.waitForFunction(() => /openai \S+ turns=\d+ .* cache-read=[1-9]/.test(document.getElementById('log').textContent), null, { timeout: 150000 })
+  // The least reasoning is asked for first; the level the model accepts is remembered.
+  assert.deepEqual(openai.slice(0, 3).map((call) => call.body.reasoning_effort), ['none', 'minimal', 'low'])
+  assert.ok(openai.length >= 5, `only ${openai.length} requests`)
+  assert.ok(openai.slice(3).every((call) => call.body.reasoning_effort === 'low'), 'refused levels are not tried again')
+  let earlier = null
+  for (const { url: where, headers, body } of openai.slice(2)) {
+    assert.match(where, /\/v1\/chat\/completions$/)
+    assert.equal(headers.authorization, 'Bearer sk-openai-test-key')
+    assert.equal(body.model, 'gpt-6.3-astra')
+    assert.equal(body.stream, true)
+    assert.deepEqual(body.stream_options, { include_usage: true })
+    assert.equal(body.max_completion_tokens, 2000)
+    assert.equal(body.prompt_cache_key, openai[0].body.prompt_cache_key, 'one cache key for the whole conversation')
+    assert.deepEqual(body.messages.map((m) => m.role), ['developer', 'user'])
+    assert.ok(body.messages[0].content.startsWith('You are a simultaneous interpreter'))
+    assert.ok(body.messages[1].content.startsWith('CONVERSATION SO FAR\n'))
+    const [history, fresh] = body.messages[1].content.split('\nNEW TURNS\n')
+    assert.match(fresh, /^\d+\|S\S+: /)
+    if (earlier !== null) assert.ok(history.startsWith(earlier), 'the conversation so far only grows at the end')
+    earlier = history
+  }
+  await page.click('#go')
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })
+  const log = await logText(page)
+  assert.match(log, /OpenAI does not allow reasoning "none" on this model/)
+  assert.match(log, /OpenAI does not allow reasoning "minimal" on this model .* Trying "low"\./)
+  assert.match(log, /openai gpt-6\.3-astra-2026-11-20 turns=\d+ .* out=\d+ \(reasoning 64\) cache-read=\d+ /)
+  assert.match(log, /\n {2}openai: \d+ requests, /)
+  assert.match(log, /estimated cost: soniox \$[\d.]+ \+ openai \$[\d.]+ = /)
+  assert.match(log, /cache-read=[1-9]\d* /, 'what OpenAI has already read is counted at the reuse price')
+  assert.doesNotMatch(log, /This request was answered by/, 'a dated name for the same model is not a different model')
+  assert.doesNotMatch(log, / error /)
+  assert.doesNotMatch(log, /test-soniox-key|sk-openai-test-key/, 'keys must never be logged')
+  assert.match(await page.textContent('#statCost'), /^(\d+p|£\d+\.\d\d)$/)
+  assert.equal(await page.evaluate(() => localStorage.getItem('ti.openaiKey')), 'sk-openai-test-key')
+  assert.equal(await page.evaluate(() => localStorage.getItem('ti.claudeKey')), null)
+  // The browser notes the two refused reasoning levels in its console. Nothing else went wrong.
+  assert.equal(problems.length, 2)
+  assert.ok(problems.every((problem) => /status of 400/.test(problem)), problems.join(' | '))
+  console.log(`7. GPT-6.3 Astra with only the OpenAI key: ${await interpreted(page)} turns interpreted in ${openai.length - 2} answered requests`)
   await context.close()
 }
 

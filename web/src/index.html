@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#06070c">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data:; media-src blob: https://huggingface.co https://*.hf.co; connect-src https://api.anthropic.com https://api.soniox.com https://api.eu.soniox.com wss://stt-rt.soniox.com wss://stt-rt.eu.soniox.com; worker-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data:; media-src blob: https://huggingface.co https://*.hf.co; connect-src https://api.anthropic.com https://api.openai.com https://api.soniox.com https://api.eu.soniox.com wss://stt-rt.soniox.com wss://stt-rt.eu.soniox.com; worker-src blob:; base-uri 'none'; form-action 'none'">
 <title>Le Gist</title>
 <style>
 :root {
@@ -306,8 +306,10 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
       <input id="sonioxKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
       <label for="claudeKey">Claude API key (interprets it)</label>
       <input id="claudeKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label for="openaiKey">OpenAI API key (only for the GPT interpreters)</label>
+      <input id="openaiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p id="keysHint"></p>
-      <p class="sub">Keys are kept only in this browser on this device, and are sent only to Soniox and to Anthropic.</p>
+      <p class="sub">Keys are kept only in this browser on this device. Each is sent only to its own service: Soniox, Anthropic or OpenAI. The interpreter chosen below decides whether the Claude key or the OpenAI key is used, and that service is the one sent the conversation.</p>
       <button class="small" id="forget" type="button">Forget keys</button>
     </section>
 
@@ -315,6 +317,7 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
       <h3>Listening</h3>
       <label for="model">Interpreter</label>
       <select id="model"></select>
+      <p class="sub">The GPT interpreters are new here and have not yet been tried against OpenAI's real service. Their costs use prices reported by others, not OpenAI's own list, so check the OpenAI account's usage page.</p>
 
       <label for="source">Listen to</label>
       <select id="source">
@@ -335,7 +338,7 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
 
       <label for="names">Who is at the table (optional)</label>
       <input id="names" type="text" maxlength="300" placeholder="First names, separated by commas" autocomplete="off" autocapitalize="words" spellcheck="false">
-      <p class="sub">Helps the listening software spell the names, and may help it tell the voices apart. Kept only in this browser on this device, and sent only to Soniox and to Anthropic while listening.</p>
+      <p class="sub">Helps the listening software spell the names, and may help it tell the voices apart. Kept only in this browser on this device, and sent only to Soniox and to the interpreter's service while listening.</p>
 
       <label class="check"><input id="voiceFirst" type="checkbox"> <span>Favour telling voices apart over speed</span></label>
       <p class="sub">Turns off the listening software's end-of-speech detection. Its maker says the voice labels are most accurate that way, but the English may arrive later. To compare, play a recorded meal with this off and then on, and look at the delay beside the button and at the voices told apart under "This session". Not used in a one-to-one conversation.</p>
@@ -416,7 +419,7 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
     <footer>
       <p>The recorded meals are from the ESLO2 corpus, Laboratoire Ligérien de Linguistique, Université d'Orléans
         (hdl.handle.net/11403/eslo/v1), licence CC BY-NC-SA 4.0, played directly from the copy on Hugging Face.</p>
-      <p>Costs shown are estimates at list prices (<span id="pricesDate"></span>). The real figures are in the Soniox and Claude consoles.</p>
+      <p>Costs shown are estimates at list prices (<span id="pricesDate"></span>). The real figures are in the Soniox, Claude and OpenAI consoles.</p>
     </footer>
   </div>
 </dialog>
