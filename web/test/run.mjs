@@ -191,9 +191,23 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 // --- 1. microphone, default interpreter, 390 px wide ------------------------
 {
   const { context, page, problems, record, calls } = await open()
-  assert.equal(await page.inputValue('#model'), 'claude-opus-5-5')
+  assert.equal(await page.inputValue('#model'), 'claude-sonnet-5-5', 'Sonnet is the default')
+  await page.selectOption('#model', 'claude-opus-5-5')
+  assert.ok(await page.locator('#mic option').count() >= 2, 'the microphones are listed once the page may use one')
   // Settings: say how many people there are, and add a name and a meaning to the glossary.
   await page.selectOption('#people', '4')
+  // The name at the top can be changed, and is kept on the device only.
+  await page.fill('#appName', 'La table des Dupont')
+  assert.equal(await page.textContent('.brand .name'), 'La table des Dupont')
+  assert.equal(await page.title(), 'La table des Dupont')
+  // Sound: turn the microphone up to the maximum.
+  assert.equal(await page.textContent('#micGainValue'), 'normal')
+  await page.evaluate(() => {
+    const slider = document.getElementById('micGain')
+    slider.value = '18'
+    slider.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  assert.equal(await page.textContent('#micGainValue'), '\u00d77.9 (max)')
   assert.equal(await page.textContent('#glossCount'), '60')
   await page.fill('#glossFr', 'Muriel')
   await page.click('#glossAdd')
@@ -283,6 +297,24 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   })
   assert.ok(clear.lastBottom <= clear.dockTop + 40, `the newest line is not hidden behind the controls: ${JSON.stringify(clear)}`)
   if (shots) await page.screenshot({ path: path.join(shots, 'phone-following.png') })
+  // The microphone can be turned down again while listening, and the level follows.
+  const levelAt = () => page.evaluate(async () => {
+    let top = 0
+    for (let i = 0; i < 20; i++) {
+      top = Math.max(top, Number(document.documentElement.style.getPropertyValue('--level')))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return top
+  })
+  const loud = await levelAt()
+  await page.evaluate(() => {
+    const slider = document.getElementById('micGain')
+    slider.value = '-6'
+    slider.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await sleep(400)
+  const soft = await levelAt()
+  assert.ok(loud > soft && loud >= 0.5, `turning the microphone down lowers the level: ${loud} then ${soft}`)
 
   // Reading view: only the English shows, skipped lines are out of the way,
   // and far more lines fit than voices' worth of cards would.
@@ -329,6 +361,9 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(await page.locator('.turn.pending').count(), 0, 'no line is left waiting after stopping')
   const log = await logText(page)
   assert.match(log, /SUMMARY/)
+  assert.match(log, /start: .* mic=\u00d77\.9 noise-reduction=off volume=100%/)
+  assert.match(log, /microphone: "Fake[^"]*" noise-reduction=/)
+  assert.match(await page.textContent('#micInUse'), /^In use: Fake/)
   assert.doesNotMatch(log, / error /)
   assert.doesNotMatch(log, /test-soniox-key|sk-ant-test-key/, 'keys must never be logged')
   assert.deepEqual(problems, [])
@@ -388,7 +423,9 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
 // --- 5. the API refuses an optional setting --------------------------------
 {
   const { context, page, calls } = await open({ claude: { refuseFallbacks: true } })
-  await page.selectOption('#model', 'claude-sonnet-5-5')
+  assert.equal(await page.inputValue('#model'), 'claude-sonnet-5-5')
+  const second = await page.locator('#mic option').nth(2).getAttribute('value')
+  await page.selectOption('#mic', second)
   await begin(page)
   await page.waitForFunction(() => [...document.querySelectorAll('.turn.speech .en')].filter((e) => e.textContent.startsWith('EN ')).length >= 4, null, { timeout: 60000 })
   assert.equal(calls[0].body.fallbacks, 'default')
@@ -396,6 +433,7 @@ const logText = (page) => page.evaluate(() => document.getElementById('log').tex
   assert.equal(calls[1].body.fallbacks, undefined)
   assert.equal(calls.filter((call) => call.body.fallbacks !== undefined).length, 1, 'the setting is dropped for the rest of the session')
   assert.match(await logText(page), /Trying again without the fallback setting/)
+  assert.ok((await logText(page)).includes(`microphone: "${second}"`), 'the chosen microphone is the one used')
   assert.equal(await page.locator('.turn.failed').count(), 0)
   await page.click('#go')
   await page.waitForFunction(() => document.getElementById('status').textContent === 'stopped', null, { timeout: 40000 })

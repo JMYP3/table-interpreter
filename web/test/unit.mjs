@@ -88,4 +88,22 @@ function tokens(words, { speaker = '1', language = 'fr', start = 0, conf = 0.95,
   assert.equal(clean([{ fr: '' }, { fr: 'a' }, { fr: 'A' }, null]).length, 1)
 }
 
+// --- microphone boost -------------------------------------------------------
+{
+  const { makeLimiter } = await import('../src/pcm-source.js')
+  const wave = (amplitude, n = 16000) => Array.from({ length: n }, (_, i) => amplitude * Math.sin((2 * Math.PI * 220 * i) / 16000))
+  const peak = (xs) => xs.reduce((m, x) => Math.max(m, Math.abs(x)), 0)
+  // Quiet audio passes through untouched.
+  const quiet = makeLimiter(16000)
+  assert.deepEqual(wave(0.2).map(quiet), wave(0.2))
+  // Audio boosted eight times is held under the ceiling instead of clipping.
+  const loud = makeLimiter(16000)
+  assert.ok(peak(wave(0.5 * 8).map(loud)) <= 0.9 + 1e-9)
+  // After a loud burst, quiet audio is back to full size within about a second.
+  const mixed = makeLimiter(16000)
+  wave(4, 1600).map(mixed)
+  const after = wave(0.2, 16000).map(mixed)
+  assert.ok(peak(after.slice(-1600)) > 0.199)
+}
+
 console.log('unit checks passed')

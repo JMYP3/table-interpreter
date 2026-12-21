@@ -15,6 +15,7 @@ import { defaults, clean, upsert, restore, sonioxContext, listenerNotes } from '
 const $ = (id) => document.getElementById(id)
 const SAMPLE_BASE = 'https://huggingface.co/datasets/BrunoHays/ESLO/resolve/main/audio/'
 const SONIOX_MODEL = 'stt-rt-v6'
+const DEFAULT_MODEL = 'claude-sonnet-5-5'
 const SPEAKER_COLOURS = 8   // and seats around the button
 
 const store = {
@@ -142,6 +143,13 @@ function clock(seconds) {
   return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
 }
 
+// The name at the top is the listener's own, kept on the device.
+function showName() {
+  const name = store.get('appName').trim() || 'Table Interpreter'
+  document.querySelector('.brand .name').textContent = name
+  document.title = name
+}
+
 function openSettings(focusId) {
   const sheet = $('settings')
   if (!sheet.open) sheet.showModal()
@@ -235,6 +243,45 @@ function writeFlags(flags) {
   $('flagCount').textContent = String(flags.length)
 }
 
+// --- sound settings ---------------------------------------------------------
+
+// The microphone slider is in decibels: 0 is as it comes, +6 doubles it.
+const micGain = () => 10 ** (Number($('micGain').value) / 20)
+const volume = () => Number($('volume').value) / 100
+function showSound() {
+  const db = Number($('micGain').value)
+  $('micGainValue').textContent = db === 0 ? 'normal' : `\u00d7${micGain().toFixed(1)}${db === 18 ? ' (max)' : ''}`
+  $('volumeValue').textContent = `${$('volume').value}%`
+}
+
+// The microphone picker. Browsers only name the microphones once the page has
+// been allowed to use one, and may give them new ids each visit, so the choice
+// is remembered by name.
+function listMics(labels, inUse) {
+  const select = $('mic')
+  const chosen = store.get('mic')
+  const names = [...new Set([...(chosen ? [chosen] : []), ...labels])]
+  select.textContent = ''
+  for (const [value, text] of [['', 'Let the phone choose'], ...names.map((name) => [name, name])]) {
+    const option = document.createElement('option')
+    option.value = value
+    option.textContent = text
+    select.append(option)
+  }
+  select.value = chosen
+  if (inUse != null) $('micInUse').textContent = inUse ? `In use: ${inUse}.` : 'In use: the browser did not name the microphone.'
+}
+async function findMics() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    const labels = devices.filter((d) => d.kind === 'audioinput' && d.label).map((d) => d.label)
+    if (labels.length) {
+      listMics(labels, null)
+      $('micInUse').textContent = 'Press Start to see which one is in use.'
+    }
+  } catch { /* the list fills in after the first Start instead */ }
+}
+
 // --- speech -----------------------------------------------------------------
 
 let speaking = 0
@@ -255,6 +302,7 @@ function speak(text) {
   const utterance = new SpeechSynthesisUtterance(text)
   utterance.lang = 'en-GB'
   utterance.rate = 1.1
+  utterance.volume = volume()
   const voice = speechSynthesis.getVoices().find((v) => v.lang === 'en-GB') || null
   if (voice) utterance.voice = voice
   speaking++
@@ -486,7 +534,13 @@ async function start() {
     kind: choice === 'mic' ? 'mic' : 'media',
     ctx,
     media,
+    gain: micGain(),
+    volume: volume(),
+    noiseReduction: $('noise').checked,
+    preferredMic: $('mic').value,
+    onMic: (label, labels) => listMics(labels, label),
     onLevel: setLevel,
+    onInfo: (message) => log(message),
     onEnded: () => {
       log('the recording finished playing')
       stop()
@@ -580,6 +634,7 @@ async function start() {
   recording.on('finished', () => log('soniox finished'))
 
   log(`start: source=${choice === 'mic' ? 'microphone' : choice} interpreter=${model} speak=${session.speak} `
+    + `mic=\u00d7${micGain().toFixed(1)} noise-reduction=${$('noise').checked ? 'on' : 'off'} volume=${$('volume').value}% `
     + `people=${people || 'not given'} glossary=${glossaryEntries.length} `
     + `(${glossaryEntries.filter((entry) => entry.en || !entry.builtin).length} of the listener's own) `
     + `audio=${ctx.sampleRate}Hz page=${location.protocol}`)
@@ -587,7 +642,7 @@ async function start() {
   $('go').textContent = 'Stop'
   document.body.classList.add('running', 'started')
   window.scrollTo({ top: 0 })
-  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak']) $(id).disabled = true
+  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak', 'noise', 'mic']) $(id).disabled = true
   try {
     if (navigator.wakeLock) mine.wake = await navigator.wakeLock.request('screen')
   } catch { /* the screen may dim; listening carries on while the page is open */ }
@@ -631,7 +686,7 @@ async function stop(failed = false) {
   document.body.classList.remove('running', 'thinking')
   $('preview').textContent = ''
   $('go').textContent = 'Start'
-  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak']) $(id).disabled = false
+  for (const id of ['sonioxKey', 'claudeKey', 'model', 'source', 'file', 'people', 'speak', 'noise', 'mic']) $(id).disabled = false
   setStatus(failed ? 'stopped after an error' : 'stopped', failed ? 'bad' : '')
   if (session === current) session = { ...current, finished: true }
 }
@@ -688,11 +743,39 @@ function init() {
     option.textContent = config.label
     $('model').append(option)
   }
-  $('model').value = MODELS[store.get('model')] ? store.get('model') : 'claude-opus-5-5'
+  if (store.get('defaults') !== '2') {
+    store.set('model', DEFAULT_MODEL)   // the default changed from Opus; applied once, then the choice is kept
+    store.set('defaults', '2')
+  }
+  $('model').value = MODELS[store.get('model')] ? store.get('model') : DEFAULT_MODEL
   $('sonioxKey').value = store.get('sonioxKey')
   $('claudeKey').value = store.get('claudeKey')
   $('speak').checked = store.get('speak') === '1'
   $('people').value = store.get('people')
+  $('micGain').value = store.get('micGain', '0')
+  $('volume').value = store.get('volume', '100')
+  $('noise').checked = store.get('noise') === '1'
+  showSound()
+  $('micGain').addEventListener('input', () => {
+    store.set('micGain', $('micGain').value)
+    showSound()
+    if (session && !session.finished) session.source.setGain(micGain())
+  })
+  $('volume').addEventListener('input', () => {
+    store.set('volume', $('volume').value)
+    showSound()
+    if (session && !session.finished) session.source.setVolume(volume())
+  })
+  $('noise').addEventListener('change', () => store.set('noise', $('noise').checked ? '1' : ''))
+  $('appName').value = store.get('appName')
+  showName()
+  $('appName').addEventListener('input', () => {
+    store.set('appName', $('appName').value)
+    showName()
+  })
+  listMics([], null)
+  $('mic').addEventListener('change', () => store.set('mic', $('mic').value))
+  findMics()
   renderGlossary()
   $('glossAdd').addEventListener('click', addGlossaryEntry)
   for (const id of ['glossFr', 'glossEn']) {

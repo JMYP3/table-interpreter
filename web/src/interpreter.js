@@ -15,10 +15,10 @@ import Anthropic from '@anthropic-ai/sdk'
 
 export const MODELS = {
   // Opus 5.5 always reasons before answering; low effort keeps that short.
-  'claude-opus-5-5': { label: 'Opus 5.5 (best quality)', thinking: null, fallbacks: true },
+  'claude-opus-5-5': { label: 'Opus 5.5 (best judgement, dearest)', thinking: null, fallbacks: true },
   // Sonnet 5.5 and Haiku 5.5 answer without reasoning first, for speed.
-  'claude-sonnet-5-5': { label: 'Sonnet 5.5 (middle)', thinking: { type: 'between_tools' }, fallbacks: true },
-  'claude-haiku-5-5': { label: 'Haiku 5.5 (cheapest)', thinking: { type: 'disabled' }, fallbacks: false },
+  'claude-sonnet-5-5': { label: 'Sonnet 5.5 (recommended)', thinking: { type: 'between_tools' }, fallbacks: true },
+  'claude-haiku-5-5': { label: 'Haiku 5.5 (cheapest, more literal)', thinking: { type: 'disabled' }, fallbacks: false },
 }
 
 const HEADER = 'CONVERSATION SO FAR\n'

@@ -86,6 +86,8 @@ select { -webkit-appearance: none; appearance: none; padding-right: 38px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238e97aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 14px center; }
 select option { background: #12141c; color: var(--ink); }
+input[type=range] { width: 100%; height: 34px; margin: 0; accent-color: var(--blue); }
+label output { float: right; font: 600 13px var(--mono); color: var(--ink-2); }
 input[type=file] { width: 100%; font: inherit; color: var(--ink-2); margin-top: 8px; }
 input:disabled, select:disabled { opacity: .55; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -318,6 +320,25 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
     </section>
 
     <section class="panel">
+      <h3>Sound</h3>
+      <label for="mic">Microphone</label>
+      <select id="mic"><option value="">Let the phone choose</option></select>
+      <p class="sub" id="micInUse">The microphones are listed here after the first time you press Start.</p>
+      <p class="sub">To hear the table, this should be the phone's own microphone. Earbud microphones are made to pick up the wearer and little else.</p>
+
+      <label for="micGain">Microphone sensitivity <output id="micGainValue" for="micGain"></output></label>
+      <input id="micGain" type="range" min="-6" max="18" step="1" value="0">
+      <p class="sub">Turn it up to lift quiet or far-away voices. It lifts the background noise just as much, so in a loud room watch whether the French is actually heard better. If the bars by the button stay at full height, it is too high. Can be changed while listening.</p>
+
+      <label class="check"><input id="noise" type="checkbox"> <span>Use the phone's noise reduction</span></label>
+      <p class="sub">Made for one person close to the phone, so it can make voices across the table worse. Worth trying both ways in a loud room.</p>
+
+      <label for="volume">Volume <output id="volumeValue" for="volume"></output></label>
+      <input id="volume" type="range" min="0" max="100" step="5" value="100">
+      <p class="sub">How loud the English is read aloud and recordings are played. The phone's volume buttons work as well.</p>
+    </section>
+
+    <section class="panel">
       <h3>Glossary: <span id="glossCount">0</span> entries</h3>
       <p class="sub">Words, names and slang to listen out for. Add the family's names and places first: they are what gets misheard most. Give a meaning only when a word was heard correctly but explained wrongly. Changes apply the next time you press Start.</p>
       <div class="gloss-add">
@@ -327,6 +348,13 @@ body[data-status="bad"] .halo, body[data-status="bad"] .ring { background: var(-
       </div>
       <div class="chips" id="glossList"></div>
       <button class="small" id="glossReset" type="button">Restore the built-in list</button>
+    </section>
+
+    <section class="panel">
+      <h3>Name</h3>
+      <label for="appName">Name shown at the top</label>
+      <input id="appName" type="text" maxlength="40" placeholder="Table Interpreter" autocomplete="off">
+      <p class="sub">Kept only in this browser on this device, like the keys and the glossary.</p>
     </section>
 
     <section class="panel">

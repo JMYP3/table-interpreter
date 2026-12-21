@@ -179,7 +179,14 @@ English appearing, and what a three-hour evening would cost at the rate so far.
 
 Settings (the button at the top right) holds:
 
-- the two API keys, the interpreter and what to listen to;
+- the two API keys, the interpreter (Sonnet 5.5 unless changed) and what to
+  listen to;
+- sound: which microphone to use and which one is in use, a sensitivity
+  control (a boost with a limiter, so quiet voices are lifted without loud
+  ones clipping; it lifts background noise equally), the device's own noise
+  reduction (off unless chosen: it is made for one close voice), and the
+  volume of the read-aloud English and of recordings;
+- the name shown at the top, kept on the device;
 - how many people are speaking French. The interpreter is told, and the dots
   show it. Soniox has no setting for it, so it does not improve how well the
   voices are separated;
