@@ -1,0 +1,15 @@
+{
+  "general": [
+    {"key": "setting", "value": "A family meal at home. Several people talk informally, often over each other."},
+    {"key": "register", "value": "Casual spoken French with slang and verlan."}
+  ],
+  "terms": [
+    "boîte", "ça me saoule", "tu me saoules", "se la péter", "il se la pète", "relou", "teubé",
+    "vénère", "chelou", "meuf", "ouf", "truc de ouf", "teuf", "cimer", "zarbi", "reuf", "keuf", "à donf",
+    "bagnole", "boulot", "taf", "bosser", "fric", "thune", "pote", "mec", "nana", "gamin", "gosse",
+    "dingue", "nul", "dégueu", "je m'en fous", "la flemme", "j'en ai marre", "chiant", "crevé",
+    "la bouffe", "bouffer", "nickel", "kiffer", "grave", "la galère", "engueuler", "rigoler", "marrant",
+    "flipper", "bordel", "connerie", "putain", "merde", "emmerder", "ta gueule", "baraque", "fringues",
+    "bouquin", "pas terrible", "laisse tomber", "n'importe quoi", "tu m'étonnes"
+  ]
+}

@@ -90,9 +90,21 @@ These are batch results. Live transcription is tested on the phone or PC.
 
 Slang and idiom checks are in `testdata/slang/cases.json`: phrases seen going
 wrong in other apps (for example "boîte" for a company, "ça me saoule", "se
-la péter"), each with trap sentences where the literal meaning is the right
-one. Run them through the interpreter instructions and score the output with
-`python3 tools/check_slang.py <output.tsv>`.
+la péter", "relou", "teubé"), each with trap sentences where the literal
+meaning is the right one. Run them through the interpreter instructions and
+score the output with `python3 tools/check_slang.py <output.tsv>`. First
+results (`testdata/slang/results/`): Haiku, Sonnet and Opus all gave the right
+meaning for every one of the 59 sentences, traps included. So on clean text
+the interpreter is not the weak point for slang.
+
+The hearing is. Of 68 colloquial words spoken in the two full meals, the
+transcription caught about two thirds; the rest came out as an ordinary word
+that sounds similar ("du fric" heard as "du fruit", "la merde c'est toi" as
+"ma mère, c'est toi"), often where people were talking over each other.
+Giving Soniox the glossary in `glossary/transcription_context.json` recovered
+three more of them (49 heard against 46, none lost), including "vénère". That
+is a small sample, but it supports feeding flagged words back into the
+glossary.
 
 ## Cost
 

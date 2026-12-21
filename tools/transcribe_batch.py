@@ -7,6 +7,10 @@ nothing about live latency, which has to be measured on the phone or PC.
 
 Usage:
     python3 tools/transcribe_batch.py testdata/clips/ESLO2_REPAS_1330_600-900.wav
+    python3 tools/transcribe_batch.py CLIP.wav --context glossary/transcription_context.json
+
+With --context, the glossary is sent to Soniox as recognition context and the
+result is saved separately, so the two runs can be compared.
 
 Reads the key from SONIOX_API_KEY. In a cloud session where the key is saved as
 a network secret, leave the variable unset: a placeholder is sent and the
@@ -64,17 +68,20 @@ def upload(path: Path) -> str:
     return call("POST", "/files", body, f"multipart/form-data; boundary={boundary}")["id"]
 
 
-def transcribe(path: Path) -> dict:
+def transcribe(path: Path, context: dict | None = None) -> dict:
     file_id = upload(path)
     job_id = None
     try:
-        job = call("POST", "/transcriptions", json.dumps({
+        config = {
             "model": MODEL,
             "file_id": file_id,
             "language_hints": ["fr", "en"],
             "enable_speaker_diarization": True,
             "enable_language_identification": True,
-        }).encode(), "application/json")
+        }
+        if context:
+            config["context"] = context
+        job = call("POST", "/transcriptions", json.dumps(config).encode(), "application/json")
         job_id = job["id"]
         started = time.time()
         while True:
@@ -183,23 +190,29 @@ def score(tokens: list[dict], reference: dict) -> dict:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    context = None
+    if "--context" in args:
+        i = args.index("--context")
+        context = json.loads(Path(args[i + 1]).read_text(encoding="utf-8"))
+        del args[i:i + 2]
+    if len(args) != 1:
         sys.exit(__doc__)
-    wav = Path(sys.argv[1]).resolve()
+    wav = Path(args[0]).resolve()
     ref_path = wav.with_suffix(".json")
     if not wav.exists() or not ref_path.exists():
         sys.exit("Give the path to a clip made by 'fetch_testdata.py clip' (the .wav with its .json beside it).")
-    out = ROOT / "testdata" / "stt" / f"{wav.stem}.soniox.json"
+    out = ROOT / "testdata" / "stt" / f"{wav.stem}{'.context' if context else ''}.soniox.json"
     if out.exists():
         result = json.loads(out.read_text(encoding="utf-8"))
         print(f"using saved transcription {out.relative_to(ROOT)}")
     else:
-        result = transcribe(wav)
+        result = transcribe(wav, context)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         with wave.open(str(wav)) as fh:
             seconds = fh.getnframes() / fh.getframerate()
-        costs.log_soniox(f"batch transcription of {wav.stem}", "stt-async", seconds)
+        costs.log_soniox(f"batch transcription of {wav.stem}{' with glossary' if context else ''}", "stt-async", seconds)
         print(f"transcribed in {result['processing_seconds']} s, saved {out.relative_to(ROOT)}")
     reference = json.loads(ref_path.read_text(encoding="utf-8"))
     print(json.dumps(score(result["tokens"], reference), ensure_ascii=False, indent=1))
